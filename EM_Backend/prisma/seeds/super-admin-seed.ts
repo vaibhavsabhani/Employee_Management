@@ -13,7 +13,7 @@ export async function seedSuperAdmin() {
   }
 
   const existing = await prisma.user.findUnique({
-    where: { email: 'vaibhavsabhan.prolix@gmail.com' },
+    where: { email: 'vaibhavsabhani.prolix@gmail.com' },
   });
 
   if (existing) {
@@ -27,7 +27,7 @@ export async function seedSuperAdmin() {
     data: {
       firstName: 'Vaibhav',
       lastName: 'Sabhani',
-      email: 'vaibhavsabhan.prolix@gmail.com',
+      email: 'vaibhavsabhani.prolix@gmail.com',
       password: hashedPassword,
       roleId: superAdminRole.id,
       isActive: true,

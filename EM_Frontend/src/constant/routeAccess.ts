@@ -17,9 +17,13 @@ const ACCESS_RULES: AccessRule[] = [
   { match: /^\/time-entry\/.+/, allow: EMPLOYEE_ONLY },
   { match: /^\/leave\/.+/, allow: EMPLOYEE_ONLY },
 
-  // Admin-only sections.
+  // Logs are visible to all authenticated roles; the backend filters rows
+  // to the current user's allowed scope.
   { match: /^\/employees(\/.*)?$/, allow: ADMINS },
-  { match: /^\/logs(\/.*)?$/, allow: ADMINS },
+  {
+    match: /^\/logs(\/.*)?$/,
+    allow: [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.EMPLOYEE],
+  },
 ];
 
 /**
@@ -35,7 +39,10 @@ export function getAllowedRoles(pathname: string): string[] | null {
  * (`null`/`undefined`) we allow it through so the layout can resolve once the
  * role cookie is read.
  */
-export function isRouteAllowed(pathname: string, role?: string | null): boolean {
+export function isRouteAllowed(
+  pathname: string,
+  role?: string | null,
+): boolean {
   const allowed = getAllowedRoles(pathname);
   if (!allowed) return true;
   if (!role) return true;

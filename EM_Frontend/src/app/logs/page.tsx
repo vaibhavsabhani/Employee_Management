@@ -2,12 +2,23 @@
 
 import { useCallback, useState } from "react";
 import { ColumnDef } from "@tanstack/react-table";
-import { Monitor, Search, Mail, Clock, LogIn, LogOut, Globe, Smartphone } from "lucide-react";
+import {
+  Monitor,
+  Search,
+  Mail,
+  Clock,
+  LogIn,
+  LogOut,
+  Globe,
+  Smartphone,
+} from "lucide-react";
 import { DataTable } from "@/src/components/custom/DataTable";
 import { PageHeader } from "@/src/components/custom/PageHeader";
 import Filter from "@/src/components/custom/filters";
 import { Button } from "@/src/components/ui/button";
 import { Input } from "@/src/components/ui/input";
+import { ROLES } from "@/src/constant/role";
+import { getCookie } from "@/src/lib/cookieStorage";
 import usePaginatedQuery from "@/src/hooks/usePagination";
 import { useLazyGetActivityLogsQuery } from "@/src/store/action/activity-log/activityLog";
 
@@ -58,12 +69,19 @@ function duration(loginAt: string, logoutAt?: string) {
 }
 
 function UserCell({ user }: { user: LogEntry["user"] }) {
-  const initials = [user.firstName?.[0], user.lastName?.[0]].filter(Boolean).join("").toUpperCase();
+  const initials = [user.firstName?.[0], user.lastName?.[0]]
+    .filter(Boolean)
+    .join("")
+    .toUpperCase();
   return (
     <div className="flex items-center gap-2.5 min-w-0">
       <div className="shrink-0 size-8 rounded-full overflow-hidden bg-violet-100 dark:bg-violet-900/40 flex items-center justify-center text-violet-700 dark:text-violet-300 font-semibold text-xs">
         {user.profilePicture ? (
-          <img src={user.profilePicture} alt="" className="size-full object-cover" />
+          <img
+            src={user.profilePicture}
+            alt=""
+            className="size-full object-cover"
+          />
         ) : (
           initials
         )}
@@ -87,9 +105,27 @@ const ACTION_TABS = [
   { label: "Logout", value: "LOGOUT" },
 ];
 
-type DraftFilters = { search: string; email: string; action: string; startDate: string; endDate: string };
-const defaultDraft: DraftFilters = { search: "", email: "", action: "", startDate: "", endDate: "" };
-const defaultFilters = { search: "", email: "", action: "", startDate: "", endDate: "" };
+type DraftFilters = {
+  search: string;
+  email: string;
+  action: string;
+  startDate: string;
+  endDate: string;
+};
+const defaultDraft: DraftFilters = {
+  search: "",
+  email: "",
+  action: "",
+  startDate: "",
+  endDate: "",
+};
+const defaultFilters = {
+  search: "",
+  email: "",
+  action: "",
+  startDate: "",
+  endDate: "",
+};
 
 function LogFilterPanel({
   draft,
@@ -106,20 +142,26 @@ function LogFilterPanel({
   return (
     <div className="flex flex-col xl:flex-row xl:items-end gap-4 p-3 w-full">
       <div className="flex-1 min-w-0">
-        <label className="block text-sm font-semibold mb-1.5">Search by Name</label>
+        <label className="block text-sm font-semibold mb-1.5">
+          Search by Name
+        </label>
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
           <Input
             placeholder="First or last name…"
             value={draft.search}
-            onChange={(e) => setDraft((p) => ({ ...p, search: e.target.value }))}
+            onChange={(e) =>
+              setDraft((p) => ({ ...p, search: e.target.value }))
+            }
             className="pl-9"
           />
         </div>
       </div>
 
       <div className="flex-1 min-w-0">
-        <label className="block text-sm font-semibold mb-1.5">Search by Email</label>
+        <label className="block text-sm font-semibold mb-1.5">
+          Search by Email
+        </label>
         <div className="relative">
           <Mail className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
           <Input
@@ -136,7 +178,9 @@ function LogFilterPanel({
         <Input
           type="date"
           value={draft.startDate}
-          onChange={(e) => setDraft((p) => ({ ...p, startDate: e.target.value }))}
+          onChange={(e) =>
+            setDraft((p) => ({ ...p, startDate: e.target.value }))
+          }
           max={draft.endDate || undefined}
         />
       </div>
@@ -152,10 +196,19 @@ function LogFilterPanel({
       </div>
 
       <div className="flex gap-3 shrink-0 xl:pb-0 pb-1">
-        <Button type="button" onClick={onApply} className="h-10 px-6 bg-sidebar-primary hover:bg-violet-700 text-white">
+        <Button
+          type="button"
+          onClick={onApply}
+          className="h-10 px-6 bg-sidebar-primary hover:bg-violet-700 text-white"
+        >
           Apply Filter
         </Button>
-        <Button type="button" variant="outline" onClick={onReset} className="h-10 px-6">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={onReset}
+          className="h-10 px-6"
+        >
           Reset
         </Button>
       </div>
@@ -167,6 +220,7 @@ function LogFilterPanel({
 const LogsPage = () => {
   const [getLogs] = useLazyGetActivityLogsQuery();
   const [draft, setDraft] = useState<DraftFilters>(defaultDraft);
+  const currentRole = getCookie("role") ?? ROLES.EMPLOYEE;
 
   const fetchLogs = useCallback(
     ({ page, limit, ...filters }: any) =>
@@ -180,14 +234,33 @@ const LogsPage = () => {
   );
 
   const {
-    data, loading, page, nextPage, prevPage, canNext, canPrev,
-    updateFilters, filters, totalPages, total, limit, setLimit, resetLimit,
+    data,
+    loading,
+    page,
+    nextPage,
+    prevPage,
+    canNext,
+    canPrev,
+    updateFilters,
+    filters,
+    totalPages,
+    total,
+    limit,
+    setLimit,
+    resetLimit,
   } = usePaginatedQuery(fetchLogs, { defaultFilters, transformResponse });
 
   const activeAction = (filters as any)?.action ?? "";
 
-  const handleApply = () => { resetLimit(); updateFilters({ ...(filters as any), ...draft }); };
-  const handleReset = () => { setDraft(defaultDraft); resetLimit(); updateFilters(defaultFilters); };
+  const handleApply = () => {
+    resetLimit();
+    updateFilters({ ...(filters as any), ...draft });
+  };
+  const handleReset = () => {
+    setDraft(defaultDraft);
+    resetLimit();
+    updateFilters(defaultFilters);
+  };
 
   const columns: ColumnDef<any>[] = [
     {
@@ -199,7 +272,9 @@ const LogsPage = () => {
       accessorKey: "user.email",
       header: "Email",
       cell: ({ row }) => (
-        <span className="text-sm text-muted-foreground">{row.original.user.email}</span>
+        <span className="text-sm text-muted-foreground">
+          {row.original.user.email}
+        </span>
       ),
     },
     {
@@ -208,12 +283,18 @@ const LogsPage = () => {
       cell: ({ row }) => {
         const isLogin = row.original.action === "LOGIN";
         return (
-          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${
-            isLogin
-              ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400"
-              : "bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400"
-          }`}>
-            {isLogin ? <LogIn className="size-3" /> : <LogOut className="size-3" />}
+          <span
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${
+              isLogin
+                ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400"
+                : "bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400"
+            }`}
+          >
+            {isLogin ? (
+              <LogIn className="size-3" />
+            ) : (
+              <LogOut className="size-3" />
+            )}
             {row.original.action}
           </span>
         );
@@ -310,12 +391,19 @@ const LogsPage = () => {
     },
   ];
 
+  const description =
+    currentRole === ROLES.EMPLOYEE
+      ? "View your own login and logout activity."
+      : currentRole === ROLES.ADMIN
+        ? "Track admin and employee activity logs."
+        : "Track super admin, admin, and employee activity logs.";
+
+  const pageTitle =
+    currentRole === ROLES.EMPLOYEE ? "My Activity Logs" : "Activity Logs";
+
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Activity Logs"
-        description="Track employee login and logout activity across all sessions."
-      />
+      <PageHeader title={pageTitle} description={description} />
 
       {/* Filter Panel */}
       <Filter>
@@ -354,16 +442,15 @@ const LogsPage = () => {
         columns={columns}
         data={data}
         loading={loading}
-        onNext={nextPage}
-        onPrev={prevPage}
-        canNext={canNext}
-        canPrev={canPrev}
         page={page}
         total={totalPages}
         totalRecords={total}
+        canNext={canNext}
+        canPrev={canPrev}
+        onNext={nextPage}
+        onPrev={prevPage}
         limit={limit}
         setLimit={setLimit}
-        showExtraHeader={["log-action-tabs", "pageHeading"]}
       />
     </div>
   );

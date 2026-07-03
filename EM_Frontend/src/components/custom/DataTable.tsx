@@ -85,6 +85,7 @@ export function DataTable<TData, TValue>({
       ? data.slice(0, effectiveLimit)
       : data;
   }, [data, hidePagination, showAllRows, effectiveLimit]);
+  console.log("displayData", displayData);
 
   const table = useReactTable({
     data: displayData,

@@ -6,7 +6,7 @@ import { GetLogsDto } from './dto/get-logs.dto';
 export class ActivityLogService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findAll(query: GetLogsDto) {
+  async findAll(query: GetLogsDto, currentUser: any) {
     const {
       offset = '0',
       limit = '10',
@@ -20,6 +20,21 @@ export class ActivityLogService {
     const skip = Number(offset);
 
     const where: any = {};
+    const userWhere: any = {};
+
+    const currentRole = currentUser?.role?.name;
+
+    if (currentRole === 'employee') {
+      userWhere.id = currentUser.id;
+    }
+
+    if (currentRole === 'admin') {
+      userWhere.role = {
+        name: {
+          not: 'super_admin',
+        },
+      };
+    }
 
     if (action) {
       where.action = action.toUpperCase();
@@ -36,15 +51,29 @@ export class ActivityLogService {
     }
 
     if (search || email) {
-      where.user = {
-        ...(search && {
-          OR: [
-            { firstName: { contains: search, mode: 'insensitive' } },
-            { lastName: { contains: search, mode: 'insensitive' } },
-          ],
-        }),
-        ...(email && { email: { contains: email, mode: 'insensitive' } }),
-      };
+      userWhere.AND = [
+        ...(search
+          ? [
+              {
+                OR: [
+                  { firstName: { contains: search, mode: 'insensitive' } },
+                  { lastName: { contains: search, mode: 'insensitive' } },
+                ],
+              },
+            ]
+          : []),
+        ...(email
+          ? [
+              {
+                email: { contains: email, mode: 'insensitive' },
+              },
+            ]
+          : []),
+      ];
+    }
+
+    if (Object.keys(userWhere).length > 0) {
+      where.user = userWhere;
     }
 
     const [logs, total] = await Promise.all([

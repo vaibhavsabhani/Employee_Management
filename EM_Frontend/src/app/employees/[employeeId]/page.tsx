@@ -27,18 +27,13 @@ import {
   useGetSingleEmployeeMutation,
 } from "@/src/store/action";
 import { zodResolver } from "@hookform/resolvers/zod";
-import {
-  Contact,
-  Info,
-  Loader2,
-  Save,
-  ShieldCheck,
-  User,
-} from "lucide-react";
+import { Contact, Info, Loader2, Save, ShieldCheck, User } from "lucide-react";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { useSelector } from "react-redux";
+import { useRole } from "@/src/hooks/useRole";
+import { ROLES } from "@/src/constant/role";
 
 const page = () => {
   const [addEmployee, { isLoading }] = useAddEmployeeMutation();
@@ -50,6 +45,7 @@ const page = () => {
   const [getSingleEmployee, { isLoading: isGetSingleEmployeeLoading }] =
     useGetSingleEmployeeMutation();
 
+  const role = useRole();
   const data = useSelector((state: any) => state.employee.data[0]);
   console.log("data", data);
 
@@ -196,7 +192,11 @@ const page = () => {
                     </span>
                     <AvatarUpload
                       value={form.watch("profilePicture") ?? ""}
-                      onChange={(url) => form.setValue("profilePicture", url, { shouldDirty: true })}
+                      onChange={(url) =>
+                        form.setValue("profilePicture", url, {
+                          shouldDirty: true,
+                        })
+                      }
                       firstName={form.watch("firstName")}
                       lastName={form.watch("lastName")}
                     />
@@ -221,7 +221,9 @@ const page = () => {
                     label="Role"
                     placeholder="Select a role"
                     options={[
-                      // { value: "admin", label: "Admin" },
+                      ...(role === ROLES.SUPER_ADMIN
+                        ? [{ value: "admin", label: "Admin" }]
+                        : []),
                       { value: "employee", label: "Employee" },
                     ]}
                     required

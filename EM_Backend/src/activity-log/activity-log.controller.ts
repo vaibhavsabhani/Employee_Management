@@ -1,4 +1,4 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { UserGuard } from '../auth/guards/user.guard';
@@ -14,9 +14,9 @@ export class ActivityLogController {
   constructor(private readonly activityLogService: ActivityLogService) {}
 
   @Get()
-  @Roles('admin')
-  @ApiOperation({ summary: 'Get all user login/logout activity logs (admin only)' })
-  findAll(@Query() query: GetLogsDto) {
-    return this.activityLogService.findAll(query);
+  @Roles('super_admin', 'admin', 'employee')
+  @ApiOperation({ summary: 'Get activity logs visible to the current role' })
+  findAll(@Query() query: GetLogsDto, @Req() req: any) {
+    return this.activityLogService.findAll(query, req.user);
   }
 }

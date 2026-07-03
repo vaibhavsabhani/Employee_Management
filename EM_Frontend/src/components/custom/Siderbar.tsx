@@ -69,7 +69,7 @@ const navigation = [
     label: "Activity Logs",
     href: "/logs",
     icon: ActivitySquare,
-    accessRoles: [ROLES.SUPER_ADMIN, ROLES.ADMIN],
+    accessRoles: [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.EMPLOYEE],
   },
   {
     label: "Settings",
