@@ -337,7 +337,7 @@ export const PunchClock = ({ onChanged }: { onChanged?: () => void }) => {
                 Work Notes <span className="text-red-500">*</span>
               </label>
               <span className="text-xs text-muted-foreground">
-                {notes.length}/1000
+                {notes.length}/3000
               </span>
             </div>
             <Textarea
@@ -349,7 +349,7 @@ export const PunchClock = ({ onChanged }: { onChanged?: () => void }) => {
               }}
               placeholder="Describe what you worked on today..."
               rows={5}
-              maxLength={1000}
+              maxLength={3000}
               aria-invalid={!!notesError}
               className={
                 notesError
