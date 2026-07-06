@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   Utensils,
   CalendarOff,
+  PartyPopper,
 } from "lucide-react";
 
 import { Button } from "@/src/components/ui/button";
@@ -73,6 +74,12 @@ export const PunchClock = ({ onChanged }: { onChanged?: () => void }) => {
   const onFullDayLeave = !!leave && !leave.isHalfDay;
   const onHalfDayLeave = !!leave && leave.isHalfDay;
   const leaveTypeName = leave?.leaveType?.name ?? "leave";
+
+  const holiday = active?.holiday;
+  const onHoliday = !!holiday?.isHoliday;
+  const holidayLabel = holiday?.isWeeklyOff
+    ? "your weekly off"
+    : `a holiday (${holiday?.name})`;
 
   const runPunch = async (
     action: PunchAction,
@@ -174,7 +181,9 @@ export const PunchClock = ({ onChanged }: { onChanged?: () => void }) => {
           {/* Status + live stats */}
           <div className="flex items-center gap-4">
             <div className={`p-3 rounded-xl ${statusMeta.className}`}>
-              {onFullDayLeave && state === "not_clocked_in" ? (
+              {state === "not_clocked_in" && onHoliday ? (
+                <PartyPopper className="size-6" />
+              ) : onFullDayLeave && state === "not_clocked_in" ? (
                 <CalendarOff className="size-6" />
               ) : (
                 <Clock className="size-6" />
@@ -185,11 +194,17 @@ export const PunchClock = ({ onChanged }: { onChanged?: () => void }) => {
                 Today&apos;s Status
               </p>
               <p className="text-2xl font-bold text-stat-green-value">
-                {onFullDayLeave && state === "not_clocked_in"
-                  ? "On Leave"
-                  : statusMeta.label}
+                {state === "not_clocked_in" && onHoliday
+                  ? "Holiday"
+                  : onFullDayLeave && state === "not_clocked_in"
+                    ? "On Leave"
+                    : statusMeta.label}
               </p>
-              {onFullDayLeave ? (
+              {state === "not_clocked_in" && onHoliday ? (
+                <p className="text-sm text-muted-foreground mt-0.5">
+                  Today is {holidayLabel} — no time entry needed.
+                </p>
+              ) : onFullDayLeave ? (
                 <p className="text-sm text-muted-foreground mt-0.5 capitalize">
                   You&apos;re on {leaveTypeName} today.
                 </p>
@@ -213,7 +228,12 @@ export const PunchClock = ({ onChanged }: { onChanged?: () => void }) => {
             {isLoading ? (
               <Loader2 className="size-5 animate-spin text-muted-foreground" />
             ) : state === "not_clocked_in" ? (
-              onFullDayLeave ? (
+              onHoliday ? (
+                <div className="flex items-center gap-2 text-muted-foreground font-medium">
+                  <PartyPopper className="size-5" />
+                  Clock-in disabled — {holidayLabel}
+                </div>
+              ) : onFullDayLeave ? (
                 <div className="flex items-center gap-2 text-muted-foreground font-medium">
                   <CalendarOff className="size-5" />
                   Clock-in disabled while on leave

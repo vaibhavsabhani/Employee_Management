@@ -23,6 +23,7 @@ import {
   Settings,
   LogOut,
   ActivitySquare,
+  PartyPopper,
 } from "lucide-react";
 
 import { ROLES } from "@/src/constant/role";
@@ -64,6 +65,12 @@ const navigation = [
     href: "/attendance",
     icon: ClipboardList,
     accessRoles: [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.EMPLOYEE],
+  },
+  {
+    label: "Holiday",
+    href: "/holiday",
+    icon: PartyPopper,
+    accessRoles: [ROLES.SUPER_ADMIN, ROLES.ADMIN],
   },
   {
     label: "Activity Logs",

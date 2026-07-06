@@ -20,6 +20,7 @@ const ACCESS_RULES: AccessRule[] = [
   // Logs are visible to all authenticated roles; the backend filters rows
   // to the current user's allowed scope.
   { match: /^\/employees(\/.*)?$/, allow: ADMINS },
+  { match: /^\/holiday(\/.*)?$/, allow: ADMINS },
   {
     match: /^\/logs(\/.*)?$/,
     allow: [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.EMPLOYEE],

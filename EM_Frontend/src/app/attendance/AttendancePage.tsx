@@ -25,6 +25,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Plane,
+  PartyPopper,
   UserCheck,
   Users,
   UserX,
@@ -178,6 +179,11 @@ const AttendancePage = () => {
   });
   const [markingId, setMarkingId] = useState<string | null>(null);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [holidayInfo, setHolidayInfo] = useState<{
+    isHoliday: boolean;
+    isWeeklyOff: boolean;
+    name: string | null;
+  } | null>(null);
 
   useEffect(() => {
     setIsSuperAdmin(getCookie("role") === ROLES.SUPER_ADMIN);
@@ -197,6 +203,7 @@ const AttendancePage = () => {
     async ({ page, limit, ...filters }: any) => {
       const res = await getAttendance({ page, limit, ...filters }).unwrap();
       if (res?.stats) setStats(res.stats);
+      setHolidayInfo(res?.holiday ?? null);
       return res;
     },
     [getAttendance],
@@ -351,6 +358,14 @@ const AttendancePage = () => {
           );
         }
 
+        if (status === "holiday") {
+          return (
+            <span className="text-xs text-slate-400 dark:text-slate-500 italic">
+              Holiday
+            </span>
+          );
+        }
+
         // Once marked (incl. auto-marked on clock-in), only a super admin
         // may change it.
         const alreadyMarked = status === "present" || status === "absent";
@@ -465,6 +480,19 @@ const AttendancePage = () => {
           )}
         </CardContent>
       </Card>
+
+      {holidayInfo?.isHoliday && (
+        <Card className="border-badge-purple-ring bg-badge-purple">
+          <CardContent className="p-4 flex items-center gap-3">
+            <PartyPopper className="size-5 text-badge-purple-fg shrink-0" />
+            <p className="text-sm font-medium text-badge-purple-fg">
+              {holidayInfo.isWeeklyOff
+                ? "Today is the weekly off day. Attendance cannot be marked."
+                : `Today is a holiday (${holidayInfo.name}). Attendance cannot be marked.`}
+            </p>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Stats */}
       <div

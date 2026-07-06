@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationService } from '../notification/notification.service';
+import { HolidayService } from '../holiday/holiday.service';
 import { GetAttendanceDto } from './dto/get-attendance.dto';
 import { MarkAttendanceDto } from './dto/mark-attendance.dto';
 
@@ -9,6 +10,7 @@ export class AttendanceService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notificationService: NotificationService,
+    private readonly holidayService: HolidayService,
   ) {}
 
   async getAttendance(query: GetAttendanceDto) {
@@ -30,6 +32,8 @@ export class AttendanceService {
 
     const targetDate = new Date(`${dateStr}T00:00:00.000Z`);
     const endOfDay = new Date(`${dateStr}T23:59:59.999Z`);
+
+    const holiday = await this.holidayService.isHolidayForDate(dateStr);
 
     const leaveFilter = {
       statusId: 2,
@@ -103,7 +107,9 @@ export class AttendanceService {
       notMarked: totalAll - presentAll - onLeaveAll - absentAll,
     };
 
-    if (!employees.length) return { ...this.emptyResponse(dateStr, total), stats };
+    if (!employees.length) {
+      return { ...this.emptyResponse(dateStr, total), stats, holiday };
+    }
 
     const employeeIds = employees.map((e) => e.id);
 
@@ -131,8 +137,9 @@ export class AttendanceService {
       const attendance = attendanceMap.get(emp.id) || null;
       const leave = leaveMap.get(emp.id) || null;
 
-      let effectiveStatus: 'present' | 'absent' | 'on-leave' | 'not-marked';
-      if (leave) effectiveStatus = 'on-leave';
+      let effectiveStatus: 'present' | 'absent' | 'on-leave' | 'not-marked' | 'holiday';
+      if (holiday.isHoliday) effectiveStatus = 'holiday';
+      else if (leave) effectiveStatus = 'on-leave';
       else if (attendance?.statusId === 1) effectiveStatus = 'present';
       else if (attendance?.statusId === 2) effectiveStatus = 'absent';
       else effectiveStatus = 'not-marked';
@@ -149,6 +156,7 @@ export class AttendanceService {
       totalPages: Math.ceil(total / Number(limit)),
       data,
       stats,
+      holiday,
     };
   }
 
@@ -169,6 +177,16 @@ export class AttendanceService {
     if (existing && existing.isActive && roleName !== 'super_admin') {
       throw new BadRequestException(
         'Attendance is already marked. Only a super admin can change it.',
+      );
+    }
+
+    // Block marking on a holiday or the configured weekly off day
+    const holiday = await this.holidayService.isHolidayForDate(date);
+    if (holiday.isHoliday) {
+      throw new BadRequestException(
+        holiday.isWeeklyOff
+          ? 'Cannot mark attendance on the weekly off day'
+          : `Cannot mark attendance on a holiday (${holiday.name})`,
       );
     }
 
@@ -224,28 +242,18 @@ export class AttendanceService {
 
     const firstDay = new Date(Date.UTC(year, month - 1, 1));
     const lastDayOfMonth = new Date(Date.UTC(year, month, 0));
+    const rangeEnd = new Date(lastDayOfMonth);
+    rangeEnd.setUTCHours(23, 59, 59, 999);
     const todayUtc = new Date(
       Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
     );
 
-    const emptyStats = {
-      totalDays: 0,
-      present: 0,
-      absent: 0,
-      onLeave: 0,
-      notMarked: 0,
-    };
-
-    // Whole month is in the future — nothing to show yet.
-    if (firstDay > todayUtc) {
-      return { success: true, month: monthStr, data: [], stats: emptyStats };
-    }
-
-    const endDay = lastDayOfMonth > todayUtc ? todayUtc : lastDayOfMonth;
-    const rangeEnd = new Date(endDay);
-    rangeEnd.setUTCHours(23, 59, 59, 999);
-
-    const [attendances, leaves] = await Promise.all([
+    // Holidays and (pending/approved) leave are known ahead of time, so the
+    // whole month is queried and rendered — not just days up to today — so
+    // an upcoming holiday or leave request shows on the calendar in advance.
+    // Attendance (present/absent) can only exist for days that happened, and
+    // `stats` below only tallies days up to today.
+    const [attendances, leaves, { holidays, weeklyOffDays }] = await Promise.all([
       this.prisma.attendance.findMany({
         where: {
           employeeId,
@@ -260,62 +268,90 @@ export class AttendanceService {
       this.prisma.leave.findMany({
         where: {
           employeeId,
-          statusId: 2,
+          statusId: { in: [1, 2] }, // pending or approved — not rejected
           isActive: true,
           startDate: { lte: rangeEnd },
           endDate: { gte: firstDay },
         },
         include: { leaveType: true },
       }),
+      this.holidayService.getHolidaysAndWeeklyOffForRange(firstDay, rangeEnd),
     ]);
 
     const dateKey = (d: Date) =>
       `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
 
     const attendanceMap = new Map(attendances.map((a) => [dateKey(a.date), a]));
+    const holidayMap = new Map(holidays.map((h) => [dateKey(h.date), h]));
 
-    const stats = { totalDays: 0, present: 0, absent: 0, onLeave: 0, notMarked: 0 };
+    const stats = {
+      totalDays: 0,
+      present: 0,
+      absent: 0,
+      onLeave: 0,
+      notMarked: 0,
+      holiday: 0,
+    };
     const data: any[] = [];
 
-    // Walk each day from most recent back to the start of the month.
-    for (let t = endDay.getTime(); t >= firstDay.getTime(); t -= 86400000) {
+    // Walk the whole month, most recent day first.
+    for (let t = lastDayOfMonth.getTime(); t >= firstDay.getTime(); t -= 86400000) {
       const day = new Date(t);
       const dayStart = new Date(t);
       const dayEnd = new Date(t);
       dayEnd.setUTCHours(23, 59, 59, 999);
+      const isFuture = t > todayUtc.getTime();
 
-      const leave = leaves.find(
-        (l) => l.startDate <= dayEnd && l.endDate >= dayStart,
+      const approvedLeave = leaves.find(
+        (l) => l.statusId === 2 && l.startDate <= dayEnd && l.endDate >= dayStart,
       );
+      const pendingLeave =
+        !approvedLeave &&
+        leaves.find(
+          (l) => l.statusId === 1 && l.startDate <= dayEnd && l.endDate >= dayStart,
+        );
       const attendance = attendanceMap.get(dateKey(day)) || null;
+      const holidayRecord = holidayMap.get(dateKey(day)) || null;
+      const isWeeklyOff = weeklyOffDays.has(day.getUTCDay());
 
-      let effectiveStatus: 'present' | 'absent' | 'on-leave' | 'not-marked';
+      let effectiveStatus: 'present' | 'absent' | 'on-leave' | 'not-marked' | 'holiday';
       let leaveType: any = null;
       let markedBy: any = null;
+      let holidayName: string | null = null;
+      let pendingLeaveType: any = null;
 
-      if (leave) {
+      if (holidayRecord || isWeeklyOff) {
+        effectiveStatus = 'holiday';
+        holidayName = holidayRecord?.name ?? 'Weekly Off';
+        if (!isFuture) stats.holiday++;
+      } else if (approvedLeave) {
         effectiveStatus = 'on-leave';
-        leaveType = leave.leaveType;
-        stats.onLeave++;
-      } else if (attendance?.statusId === 1) {
+        leaveType = approvedLeave.leaveType;
+        if (!isFuture) stats.onLeave++;
+      } else if (!isFuture && attendance?.statusId === 1) {
         effectiveStatus = 'present';
         markedBy = attendance.markedBy;
         stats.present++;
-      } else if (attendance?.statusId === 2) {
+      } else if (!isFuture && attendance?.statusId === 2) {
         effectiveStatus = 'absent';
         markedBy = attendance.markedBy;
         stats.absent++;
       } else {
         effectiveStatus = 'not-marked';
-        stats.notMarked++;
+        if (pendingLeave) pendingLeaveType = pendingLeave.leaveType;
+        if (!isFuture) stats.notMarked++;
       }
 
-      stats.totalDays++;
+      if (!isFuture) stats.totalDays++;
+
       data.push({
         date: dateKey(day),
         effectiveStatus,
         leaveType,
         markedBy,
+        holidayName,
+        pendingLeaveType,
+        isFuture,
         notes: attendance?.notes ?? null,
       });
     }

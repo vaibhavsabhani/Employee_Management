@@ -6,6 +6,7 @@ import {
 
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationService } from '../notification/notification.service';
+import { HolidayService } from '../holiday/holiday.service';
 
 import { CreateTimeEntryDto } from './dto/create-time-entry.dto';
 import { GetTimeEntryDto } from './dto/get-time-entry.dto';
@@ -18,6 +19,7 @@ export class TimeEntryService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notificationService: NotificationService,
+    private readonly holidayService: HolidayService,
   ) {}
 
   private parseTimeToMinutes(
@@ -137,8 +139,11 @@ export class TimeEntryService {
     }
 
     const leave = await this.todayApprovedLeave(employeeId);
+    const holiday = await this.holidayService.isHolidayForDate(
+      this.todayDateStr(),
+    );
 
-    return { success: true, state, data: entry, leave };
+    return { success: true, state, data: entry, leave, holiday };
   }
 
   /** Single entry point for all punch-clock actions. */
@@ -172,6 +177,18 @@ export class TimeEntryService {
     }
 
     const dayStart = this.todayStart();
+
+    // Block clock-in on a holiday or the configured weekly off day.
+    const holiday = await this.holidayService.isHolidayForDate(
+      this.todayDateStr(),
+    );
+    if (holiday.isHoliday) {
+      throw new BadRequestException(
+        holiday.isWeeklyOff
+          ? 'Today is your weekly off. You cannot clock in.'
+          : `Today is a holiday (${holiday.name}). You cannot clock in.`,
+      );
+    }
 
     // Block clock-in when on approved leave today — unless it's a half day.
     const leave = await this.todayApprovedLeave(employeeId);
