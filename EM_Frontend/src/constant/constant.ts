@@ -12,6 +12,7 @@ export const ATTENDANCE_STATUS_FILTER = [
   { label: "Present", value: "present" },
   { label: "On Leave", value: "on-leave" },
   { label: "Absent", value: "absent" },
+  { label: "Holiday", value: "holiday" },
   { label: "Not Marked", value: "not-marked" },
 ];
 
@@ -34,12 +35,27 @@ export const ATTENDANCE_STATUS_MAP: Record<
     className:
       "bg-badge-danger   text-badge-danger-fg   border border-badge-danger-ring",
   },
+  holiday: {
+    label: "Holiday",
+    className:
+      "bg-badge-purple   text-badge-purple-fg   border border-badge-purple-ring",
+  },
   "not-marked": {
     label: "Not Marked",
     className:
       "bg-badge-neutral text-badge-neutral-fg  border border-badge-neutral-ring",
   },
 };
+
+export const WEEKDAY_OPTIONS = [
+  { label: "Sunday", value: 0 },
+  { label: "Monday", value: 1 },
+  { label: "Tuesday", value: 2 },
+  { label: "Wednesday", value: 3 },
+  { label: "Thursday", value: 4 },
+  { label: "Friday", value: 5 },
+  { label: "Saturday", value: 6 },
+];
 
 export const LEAVE_STATUS = [
   { label: "All", value: "" },

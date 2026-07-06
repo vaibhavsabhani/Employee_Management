@@ -9,6 +9,7 @@ import { notificationApi } from "./action/notification/notification";
 import { dashboardApi } from "./action/dashboard/dashboard";
 import { uploadApi } from "./action/upload/upload";
 import { activityLogApi } from "./action/activity-log/activityLog";
+import { holidayApi } from "./action/holiday/holiday";
 
 export const store = configureStore({
   reducer: {
@@ -21,6 +22,7 @@ export const store = configureStore({
     [dashboardApi.reducerPath]: dashboardApi.reducer,
     [uploadApi.reducerPath]: uploadApi.reducer,
     [activityLogApi.reducerPath]: activityLogApi.reducer,
+    [holidayApi.reducerPath]: holidayApi.reducer,
     employee,
     timeEntry,
     leave,
@@ -36,6 +38,7 @@ export const store = configureStore({
       dashboardApi.middleware,
       uploadApi.middleware,
       activityLogApi.middleware,
+      holidayApi.middleware,
     ),
 });
 

@@ -12,6 +12,7 @@ import { NotificationModule } from './notification/notification.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { UploadModule } from './upload/upload.module';
 import { ActivityLogModule } from './activity-log/activity-log.module';
+import { HolidayModule } from './holiday/holiday.module';
 
 import { APP_GUARD } from '@nestjs/core';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
@@ -31,6 +32,7 @@ import { MailModule } from './mail/mail.module';
     UploadModule,
     ActivityLogModule,
     MailModule,
+    HolidayModule,
   ],
   controllers: [AppController],
   providers: [

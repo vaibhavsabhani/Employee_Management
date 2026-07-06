@@ -16,7 +16,8 @@ interface DashboardListCardProps<T> {
   title: string;
   emptyMessage: string;
   items: T[];
-  onViewAll: () => void;
+  onViewAll?: () => void;
+  isViewAllVisible?: boolean;
   renderItem: (item: T, index: number) => ReactNode;
 }
 
@@ -26,19 +27,21 @@ export function DashboardListCard<T>({
   items,
   onViewAll,
   renderItem,
+  isViewAllVisible = true,
 }: DashboardListCardProps<T>) {
   return (
     <div className="flex-1 rounded-2xl border border-border bg-card p-5">
       <div className="mb-3 flex items-center justify-between">
         <h2 className="text-sm font-bold text-foreground">{title}</h2>
-
-        <button
-          onClick={onViewAll}
-          className="flex items-center gap-1 text-xs text-violet-600 hover:text-violet-700 cursor-pointer"
-        >
-          View all
-          <ArrowRight className="size-3" />
-        </button>
+        {isViewAllVisible && (
+          <button
+            onClick={onViewAll}
+            className="flex items-center gap-1 text-xs text-violet-600 hover:text-violet-700 cursor-pointer"
+          >
+            View all
+            <ArrowRight className="size-3" />
+          </button>
+        )}
       </div>
 
       {items.length === 0 ? (
