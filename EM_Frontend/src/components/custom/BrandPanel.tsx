@@ -4,7 +4,7 @@ export function BrandPanel() {
   return (
     <div className="relative flex h-full min-h-screen flex-col overflow-hidden text-white">
       <Image
-        src="/fintech.png"
+        src="/fintech.jpeg"
         alt="Aksharam Fintech"
         fill
         className="object-cover object-center"
