@@ -43,6 +43,14 @@ type DraftFilters = {
   endDate: string;
 };
 
+// approved leaves can still be rejected until one day after the leave's end date
+const isRejectableApproved = (endDate: string | Date) => {
+  const deadline = new Date(endDate);
+  deadline.setDate(deadline.getDate() + 1);
+  deadline.setHours(23, 59, 59, 999);
+  return new Date() <= deadline;
+};
+
 const AdminLeaveFilterPanel = ({
   draft,
   setDraft,
@@ -384,7 +392,10 @@ const AdminLeavePage = () => {
         const id: string = row.original.id;
         const rowState = rowLoading[id];
 
-        if (sid !== 1)
+        const canApprove = sid === 1;
+        const canReject = sid === 1 || (sid === 2 && isRejectableApproved(row.original.endDate));
+
+        if (!canApprove && !canReject)
           return (
             <span className="text-xs text-slate-400 dark:text-slate-500">
               —
@@ -393,34 +404,38 @@ const AdminLeavePage = () => {
 
         return (
           <div className="flex items-center gap-2 flex-nowrap">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!!rowState}
-              className="h-7 px-2.5 text-xs border-btn-approve-ring text-btn-approve-fg hover:bg-btn-approve-hover shrink-0"
-              onClick={() => handleApprove(id)}
-            >
-              {rowState === "approve" ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : (
-                <CheckCircle2 className="size-3.5 mr-1" />
-              )}
-              {rowState === "approve" ? "Approving…" : "Approve"}
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!!rowState}
-              className="h-7 px-2.5 text-xs border-btn-reject-ring text-btn-reject-fg hover:bg-btn-reject-hover shrink-0"
-              onClick={() => openRejectDialog(id)}
-            >
-              {rowState === "reject" ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : (
-                <XCircle className="size-3.5 mr-1" />
-              )}
-              {rowState === "reject" ? "Rejecting…" : "Reject"}
-            </Button>
+            {canApprove && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!!rowState}
+                className="h-7 px-2.5 text-xs border-btn-approve-ring text-btn-approve-fg hover:bg-btn-approve-hover shrink-0"
+                onClick={() => handleApprove(id)}
+              >
+                {rowState === "approve" ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="size-3.5 mr-1" />
+                )}
+                {rowState === "approve" ? "Approving…" : "Approve"}
+              </Button>
+            )}
+            {canReject && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!!rowState}
+                className="h-7 px-2.5 text-xs border-btn-reject-ring text-btn-reject-fg hover:bg-btn-reject-hover shrink-0"
+                onClick={() => openRejectDialog(id)}
+              >
+                {rowState === "reject" ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <XCircle className="size-3.5 mr-1" />
+                )}
+                {rowState === "reject" ? "Rejecting…" : "Reject"}
+              </Button>
+            )}
           </div>
         );
       },

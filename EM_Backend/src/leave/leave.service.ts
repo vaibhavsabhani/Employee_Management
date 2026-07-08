@@ -232,6 +232,27 @@ export class LeaveService {
     });
     if (!status) throw new BadRequestException('Invalid status');
 
+    if (dto.statusId === 3) {
+      if (leave.statusId === 2) {
+        const rejectDeadline = new Date(leave.endDate);
+        rejectDeadline.setDate(rejectDeadline.getDate() + 1);
+        rejectDeadline.setHours(23, 59, 59, 999);
+        if (new Date() > rejectDeadline) {
+          throw new BadRequestException(
+            'This approved leave can no longer be rejected as the rejection window has passed',
+          );
+        }
+      } else if (leave.statusId !== 1) {
+        throw new BadRequestException(
+          'Only pending or approved leave requests can be rejected',
+        );
+      }
+    } else if (dto.statusId === 2 && leave.statusId !== 1) {
+      throw new BadRequestException(
+        'Only pending leave requests can be approved',
+      );
+    }
+
     const updated = await this.prisma.leave.update({
       where: { id },
       data: {
