@@ -1,7 +1,8 @@
 "use client";
 
 import { Skeleton } from "@/src/components/ui/skeleton";
-import { LEAVE_TYPE_MAP } from "@/src/constant/constant";
+import { LEAVE_TYPE_MAP, WEEKDAYS } from "@/src/constant/constant";
+import useCells from "@/src/hooks/useCells";
 import { useLazyGetMyAttendanceQuery } from "@/src/store/action/attendance/attendance";
 import {
   CalendarCheck,
@@ -33,7 +34,7 @@ type AttendanceStats = {
 
 type Status = "present" | "absent" | "on-leave" | "not-marked" | "holiday";
 
-type DayRecord = {
+export type DayRecord = {
   date: string;
   effectiveStatus: Status;
   leaveType: { id: number; name: string } | null;
@@ -44,26 +45,6 @@ type DayRecord = {
   notes: string | null;
 };
 
-type Cell = {
-  day: number;
-  dateStr: string;
-  record: DayRecord | null;
-  isFuture: boolean;
-  isToday: boolean;
-  isWeekend: boolean;
-} | null;
-
-/* ── date helpers ───────────────────────────────── */
-const pad = (n: number) => String(n).padStart(2, "0");
-
-function currentMonthStr(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
-}
-function todayStr(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
 function addMonth(monthStr: string, delta: number): string {
   const [y, m] = monthStr.split("-").map(Number);
   const d = new Date(y, m - 1 + delta, 1);
@@ -76,8 +57,6 @@ function formatMonthLabel(monthStr: string): string {
     year: "numeric",
   });
 }
-
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 const STATUS_META: Record<
   Status,
@@ -156,7 +135,8 @@ const PENDING_LEAVE_META = {
 function describeRecord(record: DayRecord | null) {
   const status: Status = record?.effectiveStatus ?? "not-marked";
   const isPendingLeave = status === "not-marked" && !!record?.pendingLeaveType;
-  const hasPreview = status === "holiday" || status === "on-leave" || isPendingLeave;
+  const hasPreview =
+    status === "holiday" || status === "on-leave" || isPendingLeave;
   const meta = isPendingLeave ? PENDING_LEAVE_META : STATUS_META[status];
   const isMarked = status !== "not-marked" || isPendingLeave;
 
@@ -166,7 +146,7 @@ function describeRecord(record: DayRecord | null) {
         record!.pendingLeaveType!.name
       } (Pending)`
     : status === "on-leave" && record?.leaveType
-      ? LEAVE_TYPE_MAP[record.leaveType.id]?.label ?? record.leaveType.name
+      ? (LEAVE_TYPE_MAP[record.leaveType.id]?.label ?? record.leaveType.name)
       : status === "holiday" && record?.holidayName
         ? record.holidayName
         : meta.label;
@@ -306,7 +286,9 @@ function InsightRow({
 }) {
   return (
     <div className="flex items-center gap-3 rounded-2xl border border-border bg-background p-3">
-      <span className={`flex size-9 items-center justify-center rounded-xl ${accent}`}>
+      <span
+        className={`flex size-9 items-center justify-center rounded-xl ${accent}`}
+      >
         <Icon className="size-4.5" />
       </span>
       <div className="min-w-0 flex-1">
@@ -344,20 +326,24 @@ const EMPTY_STATS: AttendanceStats = {
 
 /* ════════════════════════════════════════════════ */
 const MyAttendancePage = () => {
-  const thisMonth = currentMonthStr();
-  const today = todayStr();
-  const [month, setMonth] = useState(thisMonth);
-  const [data, setData] = useState<DayRecord[]>([]);
   const [stats, setStats] = useState<AttendanceStats>(EMPTY_STATS);
   const [loading, setLoading] = useState(true);
   const initialized = useRef(false);
 
+  const {
+    cells,
+    month,
+    setMonth,
+    thisMonth,
+    today,
+    data,
+    setData,
+    selectedDate,
+    setSelectedDate,
+  } = useCells();
+
   // Mobile only: which day's detail is shown below the calendar (cells are
   // too narrow there to show a label inline). Resets when the month changes.
-  const [selectedDate, setSelectedDate] = useState(today);
-  useEffect(() => {
-    setSelectedDate(month === thisMonth ? today : `${month}-01`);
-  }, [month, thisMonth, today]);
 
   const [getMyAttendance] = useLazyGetMyAttendanceQuery();
 
@@ -383,35 +369,18 @@ const MyAttendancePage = () => {
     load(month);
   }, [month, load]);
 
-  const cells = useMemo<Cell[]>(() => {
-    const [y, m] = month.split("-").map(Number);
-    const startWeekday = new Date(y, m - 1, 1).getDay();
-    const daysInMonth = new Date(y, m, 0).getDate();
-    const recordMap = new Map(data.map((d) => [d.date, d]));
-    const out: Cell[] = [];
-    for (let i = 0; i < startWeekday; i++) out.push(null);
-    for (let d = 1; d <= daysInMonth; d++) {
-      const dateStr = `${y}-${pad(m)}-${pad(d)}`;
-      const weekday = new Date(y, m - 1, d).getDay();
-      out.push({
-        day: d,
-        dateStr,
-        record: recordMap.get(dateStr) ?? null,
-        isFuture: dateStr > today,
-        isToday: dateStr === today,
-        isWeekend: weekday === 0 || weekday === 6,
-      });
-    }
-    return out;
-  }, [month, data, today]);
-
   const activity = useMemo(
     () =>
       data
         .filter((d) => d.effectiveStatus !== "not-marked" || d.pendingLeaveType)
         // The recurring weekly off isn't noteworthy activity — only call out
         // specific named holidays here.
-        .filter((d) => !(d.effectiveStatus === "holiday" && d.holidayName === "Weekly Off"))
+        .filter(
+          (d) =>
+            !(
+              d.effectiveStatus === "holiday" && d.holidayName === "Weekly Off"
+            ),
+        )
         .slice(0, 6),
     [data],
   );
@@ -552,21 +521,31 @@ const MyAttendancePage = () => {
               {/* legend */}
               <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2">
                 {(
-                  ["present", "absent", "on-leave", "holiday", "not-marked"] as const
+                  [
+                    "present",
+                    "absent",
+                    "on-leave",
+                    "holiday",
+                    "not-marked",
+                  ] as const
                 ).map((k) => (
                   <div key={k} className="flex items-center gap-2">
-                    <span className={`size-2.5 rounded-full ${STATUS_META[k].dot}`} />
+                    <span
+                      className={`size-2.5 rounded-full ${STATUS_META[k].dot}`}
+                    />
                     <span className="text-xs text-muted-foreground">
                       {STATUS_META[k].label}
                     </span>
                     <span className="text-xs font-bold text-foreground">
-                      {stats[
-                        k === "on-leave"
-                          ? "onLeave"
-                          : k === "not-marked"
-                            ? "notMarked"
-                            : k
-                      ]}
+                      {
+                        stats[
+                          k === "on-leave"
+                            ? "onLeave"
+                            : k === "not-marked"
+                              ? "notMarked"
+                              : k
+                        ]
+                      }
                     </span>
                   </div>
                 ))}
@@ -576,11 +555,36 @@ const MyAttendancePage = () => {
 
           {/* ── Metric tiles ─────────────────────── */}
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-            <StatTile status="present" value={stats.present} total={stats.totalDays} delay={0} />
-            <StatTile status="absent" value={stats.absent} total={stats.totalDays} delay={70} />
-            <StatTile status="on-leave" value={stats.onLeave} total={stats.totalDays} delay={140} />
-            <StatTile status="holiday" value={stats.holiday} total={stats.totalDays} delay={210} />
-            <StatTile status="not-marked" value={stats.notMarked} total={stats.totalDays} delay={280} />
+            <StatTile
+              status="present"
+              value={stats.present}
+              total={stats.totalDays}
+              delay={0}
+            />
+            <StatTile
+              status="absent"
+              value={stats.absent}
+              total={stats.totalDays}
+              delay={70}
+            />
+            <StatTile
+              status="on-leave"
+              value={stats.onLeave}
+              total={stats.totalDays}
+              delay={140}
+            />
+            <StatTile
+              status="holiday"
+              value={stats.holiday}
+              total={stats.totalDays}
+              delay={210}
+            />
+            <StatTile
+              status="not-marked"
+              value={stats.notMarked}
+              total={stats.totalDays}
+              delay={280}
+            />
           </div>
 
           {/* ── Calendar ─────────────────────────── */}
@@ -601,7 +605,9 @@ const MyAttendancePage = () => {
                 <div
                   key={w}
                   className={`text-center text-[10px] font-bold uppercase tracking-wider ${
-                    i === 0 || i === 6 ? "text-violet-400" : "text-muted-foreground"
+                    i === 0 || i === 6
+                      ? "text-violet-400"
+                      : "text-muted-foreground"
                   }`}
                 >
                   {w}
@@ -612,8 +618,10 @@ const MyAttendancePage = () => {
             <div className="mt-2 grid grid-cols-7 gap-1.5 sm:gap-2.5">
               {cells.map((cell, i) => {
                 if (!cell) return <div key={`b-${i}`} />;
-                const { day, record, isFuture, isToday, isWeekend, dateStr } = cell;
-                const { hasPreview, meta, isMarked, detailLabel } = describeRecord(record);
+                const { day, record, isFuture, isToday, isWeekend, dateStr } =
+                  cell;
+                const { hasPreview, meta, isMarked, detailLabel } =
+                  describeRecord(record);
                 const isSelected = dateStr === selectedDate;
 
                 // A plain future day with nothing scheduled has no preview
@@ -676,7 +684,9 @@ const MyAttendancePage = () => {
                       </span>
                       {/* Mobile/tablet: a compact dot — there's no room for a text badge. */}
                       {isMarked && (
-                        <span className={`size-1.5 rounded-full lg:hidden ${meta.dot}`} />
+                        <span
+                          className={`size-1.5 rounded-full lg:hidden ${meta.dot}`}
+                        />
                       )}
                       <div className="hidden items-center gap-1 lg:flex">
                         {isFuture && (
@@ -712,8 +722,11 @@ const MyAttendancePage = () => {
                 shows the label in the cell itself. */}
             <div className="mt-4 flex items-start gap-3 rounded-2xl border border-border bg-background p-3 lg:hidden">
               {(() => {
-                const selectedCell = cells.find((c) => c?.dateStr === selectedDate) ?? null;
-                const selectedDisplay = describeRecord(selectedCell?.record ?? null);
+                const selectedCell =
+                  cells.find((c) => c?.dateStr === selectedDate) ?? null;
+                const selectedDisplay = describeRecord(
+                  selectedCell?.record ?? null,
+                );
                 const SelectedIcon = selectedDisplay.meta.icon;
                 const [y, m, d] = selectedDate.split("-").map(Number);
                 const label = selectedDisplay.hasPreview
@@ -741,7 +754,9 @@ const MyAttendancePage = () => {
                           year: "numeric",
                         })}
                       </p>
-                      <p className="mt-0.5 text-sm text-muted-foreground">{label}</p>
+                      <p className="mt-0.5 text-sm text-muted-foreground">
+                        {label}
+                      </p>
                     </div>
                   </>
                 );
@@ -776,7 +791,8 @@ const MyAttendancePage = () => {
                 <div className="mt-5 grid gap-3 sm:grid-cols-2">
                   {activity.map((row, idx) => {
                     const isPendingLeave =
-                      row.effectiveStatus === "not-marked" && !!row.pendingLeaveType;
+                      row.effectiveStatus === "not-marked" &&
+                      !!row.pendingLeaveType;
                     const meta = isPendingLeave
                       ? PENDING_LEAVE_META
                       : STATUS_META[row.effectiveStatus];
@@ -814,20 +830,23 @@ const MyAttendancePage = () => {
                               ` · by ${row.markedBy.firstName} ${row.markedBy.lastName}`}
                           </p>
                         </div>
-                        {row.effectiveStatus === "on-leave" && row.leaveType && (
-                          <span
-                            className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                              lt?.className ?? "bg-badge-info text-badge-info-fg"
-                            }`}
-                          >
-                            {lt?.label ?? row.leaveType.name}
-                          </span>
-                        )}
-                        {row.effectiveStatus === "holiday" && row.holidayName && (
-                          <span className="shrink-0 rounded-full bg-badge-purple px-2.5 py-0.5 text-xs font-medium text-badge-purple-fg">
-                            {row.holidayName}
-                          </span>
-                        )}
+                        {row.effectiveStatus === "on-leave" &&
+                          row.leaveType && (
+                            <span
+                              className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                                lt?.className ??
+                                "bg-badge-info text-badge-info-fg"
+                              }`}
+                            >
+                              {lt?.label ?? row.leaveType.name}
+                            </span>
+                          )}
+                        {row.effectiveStatus === "holiday" &&
+                          row.holidayName && (
+                            <span className="shrink-0 rounded-full bg-badge-purple px-2.5 py-0.5 text-xs font-medium text-badge-purple-fg">
+                              {row.holidayName}
+                            </span>
+                          )}
                         {isPendingLeave && row.pendingLeaveType && (
                           <span className="shrink-0 rounded-full bg-badge-pending px-2.5 py-0.5 text-xs font-medium text-badge-pending-fg">
                             {pendingLt?.label ?? row.pendingLeaveType.name}

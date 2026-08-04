@@ -4,6 +4,8 @@ import { NotificationService } from '../notification/notification.service';
 import { HolidayService } from '../holiday/holiday.service';
 import { GetAttendanceDto } from './dto/get-attendance.dto';
 import { MarkAttendanceDto } from './dto/mark-attendance.dto';
+import { UpdateAttendanceDto } from './dto/update-attendance.dto';
+import { BulkAttendanceDto } from './dto/bulk-attendance.dto';
 
 @Injectable()
 export class AttendanceService {
@@ -18,9 +20,12 @@ export class AttendanceService {
       page = '1',
       limit = '10',
       date,
+      month,
       employeeName,
       employeeEmail,
       statusFilter,
+      search,
+      showOnlyNotMarked,
     } = query;
 
     const skip = (Number(page) - 1) * Number(limit);
@@ -32,8 +37,15 @@ export class AttendanceService {
 
     const targetDate = new Date(`${dateStr}T00:00:00.000Z`);
     const endOfDay = new Date(`${dateStr}T23:59:59.999Z`);
+    const monthStr = month || dateStr.slice(0, 7);
+    const [monthYear, monthIndex] = monthStr.split('-').map(Number);
+    const monthStart = new Date(Date.UTC(monthYear, monthIndex - 1, 1));
+    const monthEnd = new Date(Date.UTC(monthYear, monthIndex, 0, 23, 59, 59, 999));
+    const dateKey = (d: Date) =>
+      `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
 
     const holiday = await this.holidayService.isHolidayForDate(dateStr);
+    const { holidays, weeklyOffDays } = await this.holidayService.getHolidaysAndWeeklyOffForRange(monthStart, monthEnd);
 
     const leaveFilter = {
       statusId: 2,
@@ -55,13 +67,15 @@ export class AttendanceService {
     }
 
     const baseWhere: any = { isActive: true, roleId: employeeRole.id };
-    if (employeeName) {
+    const searchText = (search || employeeName || employeeEmail || '').trim();
+    if (searchText) {
       baseWhere.OR = [
-        { firstName: { contains: employeeName, mode: 'insensitive' } },
-        { lastName: { contains: employeeName, mode: 'insensitive' } },
+        { firstName: { contains: searchText, mode: 'insensitive' } },
+        { lastName: { contains: searchText, mode: 'insensitive' } },
+        { email: { contains: searchText, mode: 'insensitive' } },
       ];
     }
-    if (employeeEmail) {
+    if (employeeEmail && !searchText) {
       baseWhere.email = { contains: employeeEmail, mode: 'insensitive' };
     }
 
@@ -75,7 +89,7 @@ export class AttendanceService {
       queryWhere.employeeLeaves = noLeave;
     } else if (statusFilter === 'on-leave') {
       queryWhere.employeeLeaves = hasLeave;
-    } else if (statusFilter === 'not-marked') {
+    } else if (statusFilter === 'not-marked' || String(showOnlyNotMarked).toLowerCase() === 'true') {
       queryWhere.attendances = noAttendanceRecord;
       queryWhere.employeeLeaves = noLeave;
     }
@@ -83,7 +97,7 @@ export class AttendanceService {
     const [employees, total] = await Promise.all([
       this.prisma.user.findMany({
         where: queryWhere,
-        select: { id: true, firstName: true, lastName: true, email: true },
+        select: { id: true, firstName: true, lastName: true, email: true, role: { select: { name: true } } },
         skip,
         take: Number(limit),
         orderBy: { firstName: 'asc' },
@@ -113,7 +127,7 @@ export class AttendanceService {
 
     const employeeIds = employees.map((e) => e.id);
 
-    const [attendances, leaves] = await Promise.all([
+    const [attendances, leaves, monthlyPresentAttendances] = await Promise.all([
       this.prisma.attendance.findMany({
         where: { employeeId: { in: employeeIds }, date: targetDate, isActive: true },
         include: {
@@ -128,10 +142,31 @@ export class AttendanceService {
         },
         include: { leaveType: true },
       }),
+      this.prisma.attendance.findMany({
+        where: {
+          employeeId: { in: employeeIds },
+          date: { gte: monthStart, lte: monthEnd },
+          statusId: 1,
+          isActive: true,
+        },
+        select: { employeeId: true },
+      }),
     ]);
 
     const attendanceMap = new Map(attendances.map((a) => [a.employeeId, a]));
     const leaveMap = new Map(leaves.map((l) => [l.employeeId, l]));
+    const monthlyPresentCountMap = new Map<string, number>();
+    for (const record of monthlyPresentAttendances) {
+      monthlyPresentCountMap.set(record.employeeId, (monthlyPresentCountMap.get(record.employeeId) ?? 0) + 1);
+    }
+
+    const holidayKeySet = new Set(holidays.map((h) => dateKey(h.date)));
+    let monthHolidayCount = 0;
+    for (let day = new Date(monthStart); day <= monthEnd; day.setUTCDate(day.getUTCDate() + 1)) {
+      if (holidayKeySet.has(dateKey(day)) || weeklyOffDays.has(day.getUTCDay())) {
+        monthHolidayCount++;
+      }
+    }
 
     const data = employees.map((emp) => {
       const attendance = attendanceMap.get(emp.id) || null;
@@ -144,7 +179,13 @@ export class AttendanceService {
       else if (attendance?.statusId === 2) effectiveStatus = 'absent';
       else effectiveStatus = 'not-marked';
 
-      return { employee: emp, effectiveStatus, attendance, leave };
+      return {
+        employee: emp,
+        effectiveStatus,
+        attendance,
+        leave,
+        monthlyPresentDays: (monthlyPresentCountMap.get(emp.id) ?? 0) + monthHolidayCount,
+      };
     });
 
     return {
@@ -157,6 +198,7 @@ export class AttendanceService {
       data,
       stats,
       holiday,
+      month: monthStr,
     };
   }
 
@@ -229,6 +271,128 @@ export class AttendanceService {
       success: true,
       message: `Employee marked as ${attendance.status.name}`,
       data: attendance,
+    };
+  }
+
+  async updateAttendance(
+    attendanceId: string,
+    adminId: string,
+    roleName: string | undefined,
+    dto: UpdateAttendanceDto,
+  ) {
+    const existing = await this.prisma.attendance.findUnique({ where: { id: attendanceId } });
+
+    if (!existing || !existing.isActive) {
+      throw new BadRequestException('Attendance record not found');
+    }
+
+    if (dto.isActive === false && roleName !== 'super_admin') {
+      throw new BadRequestException('Only a super admin can clear attendance');
+    }
+
+    const attendance = await this.prisma.attendance.update({
+      where: { id: attendanceId },
+      data: {
+        ...(dto.statusId !== undefined ? { statusId: dto.statusId } : {}),
+        ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
+        ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+        markedById: adminId,
+      },
+      include: {
+        status: true,
+        markedBy: { select: { id: true, firstName: true, lastName: true } },
+      },
+    });
+
+    return {
+      success: true,
+      message: 'Attendance updated successfully',
+      data: attendance,
+    };
+  }
+
+  async bulkAttendance(
+    adminId: string,
+    roleName: string | undefined,
+    dto: BulkAttendanceDto,
+  ) {
+    const { employeeIds, date, statusId, notes } = dto;
+    const targetDate = new Date(`${date}T00:00:00.000Z`);
+    const endOfDay = new Date(`${date}T23:59:59.999Z`);
+
+    const holiday = await this.holidayService.isHolidayForDate(date);
+    if (holiday.isHoliday) {
+      throw new BadRequestException(
+        holiday.isWeeklyOff
+          ? 'Cannot mark attendance on the weekly off day'
+          : `Cannot mark attendance on a holiday (${holiday.name})`,
+      );
+    }
+
+    if (!employeeIds.length) {
+      return { success: true, message: 'No employees selected', data: [] };
+    }
+
+    if (statusId === undefined) {
+      if (roleName !== 'super_admin') {
+        throw new BadRequestException('Only a super admin can clear attendance');
+      }
+
+      const cleared = await this.prisma.attendance.updateMany({
+        where: { employeeId: { in: employeeIds }, date: targetDate, isActive: true },
+        data: { isActive: false, markedById: adminId },
+      });
+
+      return {
+        success: true,
+        message: 'Attendance cleared successfully',
+        data: cleared,
+      };
+    }
+
+    const blockedLeaves = await this.prisma.leave.findMany({
+      where: {
+        employeeId: { in: employeeIds },
+        statusId: 2,
+        startDate: { lte: endOfDay },
+        endDate: { gte: targetDate },
+        isActive: true,
+      },
+      select: { employeeId: true },
+    });
+    const blockedSet = new Set(blockedLeaves.map((leave) => leave.employeeId));
+
+    const records = await this.prisma.$transaction(
+      employeeIds
+        .filter((employeeId) => !blockedSet.has(employeeId))
+        .map((employeeId) =>
+          this.prisma.attendance.upsert({
+            where: { employeeId_date: { employeeId, date: targetDate } },
+            create: {
+              employeeId,
+              date: targetDate,
+              statusId,
+              markedById: adminId,
+              notes,
+            },
+            update: {
+              statusId,
+              markedById: adminId,
+              notes,
+              isActive: true,
+            },
+            include: {
+              status: true,
+              markedBy: { select: { id: true, firstName: true, lastName: true } },
+            },
+          }),
+        ),
+    );
+
+    return {
+      success: true,
+      message: 'Attendance updated successfully',
+      data: records,
     };
   }
 

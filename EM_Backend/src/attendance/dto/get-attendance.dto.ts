@@ -15,18 +15,43 @@ export class GetAttendanceDto {
   @IsString()
   date?: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ description: 'YYYY-MM, defaults to the month from date/today' })
+  @IsOptional()
+  @IsString()
+  month?: string;
+
+  @ApiPropertyOptional({ description: 'Search employees by name or email' })
+  @IsOptional()
+  @IsString()
+  search?: string;
+
+  @ApiPropertyOptional({ description: 'Alias for search by employee name' })
   @IsOptional()
   @IsString()
   employeeName?: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ description: 'Alias for search by email' })
   @IsOptional()
   @IsString()
   employeeEmail?: string;
 
-  @ApiPropertyOptional({ description: 'present | on-leave | absent' })
+  @ApiPropertyOptional({ description: 'present | absent | on-leave | not-marked | holiday' })
   @IsOptional()
   @IsString()
   statusFilter?: string;
+
+  @ApiPropertyOptional({ description: 'Show only employees without attendance' })
+  @IsOptional()
+  @IsString()
+  showOnlyNotMarked?: string;
+
+  @ApiPropertyOptional({ description: 'Role filter placeholder for future use' })
+  @IsOptional()
+  @IsString()
+  role?: string;
+
+  @ApiPropertyOptional({ description: 'Department filter placeholder for future use' })
+  @IsOptional()
+  @IsString()
+  department?: string;
 }

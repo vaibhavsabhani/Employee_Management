@@ -1,11 +1,13 @@
-import { Body, Controller, Get, Post, Query, Request, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query, Request, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { UserGuard } from '../auth/guards/user.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { AttendanceService } from './attendance.service';
+import { BulkAttendanceDto } from './dto/bulk-attendance.dto';
 import { GetAttendanceDto } from './dto/get-attendance.dto';
 import { MarkAttendanceDto } from './dto/mark-attendance.dto';
+import { UpdateAttendanceDto } from './dto/update-attendance.dto';
 
 @ApiTags('Attendance')
 @ApiBearerAuth()
@@ -37,5 +39,19 @@ export class AttendanceController {
       req.user.role?.name,
       dto,
     );
+  }
+
+  @ApiOperation({ summary: 'Update attendance by id (admin / super admin)' })
+  @Patch(':id')
+  @Roles('admin')
+  updateAttendance(@Param('id') id: string, @Request() req, @Body() dto: UpdateAttendanceDto) {
+    return this.attendanceService.updateAttendance(id, req.user.id, req.user.role?.name, dto);
+  }
+
+  @ApiOperation({ summary: 'Bulk mark or clear attendance (admin / super admin)' })
+  @Post('bulk')
+  @Roles('admin')
+  bulkAttendance(@Request() req, @Body() dto: BulkAttendanceDto) {
+    return this.attendanceService.bulkAttendance(req.user.id, req.user.role?.name, dto);
   }
 }
