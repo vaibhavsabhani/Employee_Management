@@ -45,10 +45,14 @@ export type DayRecord = {
   notes: string | null;
 };
 
+function padMonth(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
 function addMonth(monthStr: string, delta: number): string {
   const [y, m] = monthStr.split("-").map(Number);
   const d = new Date(y, m - 1 + delta, 1);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+  return `${d.getFullYear()}-${padMonth(d.getMonth() + 1)}`;
 }
 function formatMonthLabel(monthStr: string): string {
   const [y, m] = monthStr.split("-").map(Number);
