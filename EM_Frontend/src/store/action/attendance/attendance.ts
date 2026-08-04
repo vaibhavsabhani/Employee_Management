@@ -19,6 +19,20 @@ export const attendanceApi = createApi({
         body,
       }),
     }),
+    updateAttendance: builder.mutation({
+      query: ({ id, ...body }: { id: string; statusId?: number; notes?: string; isActive?: boolean }) => ({
+        url: `/attendance/${id}`,
+        method: "PATCH",
+        body,
+      }),
+    }),
+    bulkAttendance: builder.mutation({
+      query: (body: { date: string; employeeIds: string[]; statusId?: number; notes?: string }) => ({
+        url: "/attendance/bulk",
+        method: "POST",
+        body,
+      }),
+    }),
   }),
 });
 
@@ -26,4 +40,6 @@ export const {
   useLazyGetAttendanceQuery,
   useMarkAttendanceMutation,
   useLazyGetMyAttendanceQuery,
+  useBulkAttendanceMutation,
+  useUpdateAttendanceMutation,
 } = attendanceApi;

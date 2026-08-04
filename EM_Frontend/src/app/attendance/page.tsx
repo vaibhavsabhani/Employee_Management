@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import { ROLES } from "@/src/constant/role";
 import { getCookie } from "@/src/lib/cookieStorage";
-import AttendancePage from "./AttendancePage";
 import MyAttendancePage from "./MyAttendancePage";
+import { AttendancePage } from "./AttendancePage";
 
 const Page = () => {
   const [role, setRole] = useState<string | null>(null);

@@ -169,3 +169,5 @@ export const LEAVE_COLORS = [
   PALETTE.green,
   PALETTE.red,
 ];
+
+export const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];

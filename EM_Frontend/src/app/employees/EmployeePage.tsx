@@ -214,7 +214,14 @@ const EmployeePage = () => {
     {
       accessorKey: "phoneNumber",
       header: "Phone Number",
-      cell: ({ row }) => row.original.phoneNumber ?? "—",
+      cell: ({ row }) => {
+        return (
+          <>
+            <span>{row.original?.countryCode}</span>
+            <span> {row.original?.phoneNumber ?? "—"}</span>
+          </>
+        );
+      },
     },
     {
       accessorKey: "role.name",
