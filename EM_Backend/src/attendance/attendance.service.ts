@@ -127,7 +127,7 @@ export class AttendanceService {
 
     const employeeIds = employees.map((e) => e.id);
 
-    const [attendances, leaves, monthlyPresentAttendances] = await Promise.all([
+    const [attendances, leaves, monthlyAttendances, monthlyLeaves] = await Promise.all([
       this.prisma.attendance.findMany({
         where: { employeeId: { in: employeeIds }, date: targetDate, isActive: true },
         include: {
@@ -146,31 +146,87 @@ export class AttendanceService {
         where: {
           employeeId: { in: employeeIds },
           date: { gte: monthStart, lte: monthEnd },
-          statusId: 1,
           isActive: true,
         },
-        select: { employeeId: true },
+        select: { employeeId: true, date: true, statusId: true },
+      }),
+      this.prisma.leave.findMany({
+        where: {
+          employeeId: { in: employeeIds },
+          statusId: 2,
+          startDate: { lte: monthEnd },
+          endDate: { gte: monthStart },
+          isActive: true,
+        },
+        select: {
+          employeeId: true,
+          startDate: true,
+          endDate: true,
+          isHalfDay: true,
+        },
       }),
     ]);
 
     const attendanceMap = new Map(attendances.map((a) => [a.employeeId, a]));
     const leaveMap = new Map(leaves.map((l) => [l.employeeId, l]));
-    const monthlyPresentCountMap = new Map<string, number>();
-    for (const record of monthlyPresentAttendances) {
-      monthlyPresentCountMap.set(record.employeeId, (monthlyPresentCountMap.get(record.employeeId) ?? 0) + 1);
+    const holidayKeySet = new Set(holidays.map((h) => dateKey(h.date)));
+    const monthlyAttendanceMap = new Map<string, Map<string, number>>();
+    for (const record of monthlyAttendances) {
+      const employeeAttendanceMap = monthlyAttendanceMap.get(record.employeeId) ?? new Map<string, number>();
+      employeeAttendanceMap.set(dateKey(record.date), record.statusId);
+      monthlyAttendanceMap.set(record.employeeId, employeeAttendanceMap);
     }
 
-    const holidayKeySet = new Set(holidays.map((h) => dateKey(h.date)));
-    let monthHolidayCount = 0;
+    const monthlyLeaveMap = new Map<string, Array<{ startDate: Date; endDate: Date; isHalfDay: boolean }>>();
+    for (const leaveRecord of monthlyLeaves) {
+      const employeeLeaves = monthlyLeaveMap.get(leaveRecord.employeeId) ?? [];
+      employeeLeaves.push({
+        startDate: leaveRecord.startDate,
+        endDate: leaveRecord.endDate,
+        isHalfDay: leaveRecord.isHalfDay,
+      });
+      monthlyLeaveMap.set(leaveRecord.employeeId, employeeLeaves);
+    }
+
+    const monthDayKeys: string[] = [];
     for (let day = new Date(monthStart); day <= monthEnd; day.setUTCDate(day.getUTCDate() + 1)) {
-      if (holidayKeySet.has(dateKey(day)) || weeklyOffDays.has(day.getUTCDay())) {
-        monthHolidayCount++;
-      }
+      monthDayKeys.push(dateKey(day));
     }
 
     const data = employees.map((emp) => {
       const attendance = attendanceMap.get(emp.id) || null;
       const leave = leaveMap.get(emp.id) || null;
+      const employeeAttendanceMap = monthlyAttendanceMap.get(emp.id) ?? new Map<string, number>();
+      const employeeLeaves = monthlyLeaveMap.get(emp.id) ?? [];
+
+      let monthlyPresentDays = 0;
+      for (const dayKey of monthDayKeys) {
+        if (holidayKeySet.has(dayKey)) {
+          monthlyPresentDays++;
+          continue;
+        }
+
+        const dayOfWeek = new Date(`${dayKey}T00:00:00.000Z`).getUTCDay();
+        if (weeklyOffDays.has(dayOfWeek)) {
+          monthlyPresentDays++;
+          continue;
+        }
+
+        const dayStart = new Date(`${dayKey}T00:00:00.000Z`);
+        const dayEnd = new Date(`${dayKey}T23:59:59.999Z`);
+        const approvedLeave = employeeLeaves.find(
+          (leaveRecord) => leaveRecord.startDate <= dayEnd && leaveRecord.endDate >= dayStart,
+        );
+
+        if (approvedLeave) {
+          monthlyPresentDays += approvedLeave.isHalfDay ? 0.5 : 0;
+          continue;
+        }
+
+        if (employeeAttendanceMap.get(dayKey) === 1) {
+          monthlyPresentDays++;
+        }
+      }
 
       let effectiveStatus: 'present' | 'absent' | 'on-leave' | 'not-marked' | 'holiday';
       if (holiday.isHoliday) effectiveStatus = 'holiday';
@@ -184,7 +240,7 @@ export class AttendanceService {
         effectiveStatus,
         attendance,
         leave,
-        monthlyPresentDays: (monthlyPresentCountMap.get(emp.id) ?? 0) + monthHolidayCount,
+        monthlyPresentDays,
       };
     });
 
