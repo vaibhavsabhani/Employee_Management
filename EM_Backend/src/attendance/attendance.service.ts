@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationService } from '../notification/notification.service';
 import { HolidayService } from '../holiday/holiday.service';
@@ -6,6 +6,7 @@ import { GetAttendanceDto } from './dto/get-attendance.dto';
 import { MarkAttendanceDto } from './dto/mark-attendance.dto';
 import { UpdateAttendanceDto } from './dto/update-attendance.dto';
 import { BulkAttendanceDto } from './dto/bulk-attendance.dto';
+import { GetEmployeeMonthlyAttendanceDto } from './dto/get-employee-monthly-attendance.dto';
 
 @Injectable()
 export class AttendanceService {
@@ -15,247 +16,369 @@ export class AttendanceService {
     private readonly holidayService: HolidayService,
   ) {}
 
-  async getAttendance(query: GetAttendanceDto) {
-    const {
-      page = '1',
-      limit = '10',
-      date,
-      month,
-      employeeName,
-      employeeEmail,
-      statusFilter,
-      search,
-      showOnlyNotMarked,
-    } = query;
+  private readonly timezone = process.env.APP_TIMEZONE ?? 'Asia/Kolkata';
 
-    const skip = (Number(page) - 1) * Number(limit);
+  private dateInTimezone(date = new Date()): string {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: this.timezone }).format(date);
+  }
 
-    const dateStr = date || (() => {
-      const d = new Date();
-      return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
-    })();
+  private dateKey(date: Date): string {
+    return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
+  }
 
-    const targetDate = new Date(`${dateStr}T00:00:00.000Z`);
-    const endOfDay = new Date(`${dateStr}T23:59:59.999Z`);
-    const monthStr = month || dateStr.slice(0, 7);
-    const [monthYear, monthIndex] = monthStr.split('-').map(Number);
-    const monthStart = new Date(Date.UTC(monthYear, monthIndex - 1, 1));
-    const monthEnd = new Date(Date.UTC(monthYear, monthIndex, 0, 23, 59, 59, 999));
-    const dateKey = (d: Date) =>
-      `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+  private dateFromKey(value: string): Date {
+    const [year, month, day] = value.split('-').map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+      throw new BadRequestException('Invalid date. Use YYYY-MM-DD.');
+    }
+    return date;
+  }
+
+  private timeToMinutes(value?: string | null): number | null {
+    if (!value) return null;
+    const [hours, minutes] = value.split(':').map(Number);
+    return Number.isFinite(hours) && Number.isFinite(minutes) ? hours * 60 + minutes : null;
+  }
+
+  private currentTimeInTimezone(date = new Date()): string {
+    return new Intl.DateTimeFormat('en-GB', {
+      timeZone: this.timezone,
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).format(date);
+  }
+
+  private timeEntryMinutes(entry: {
+    duration: number;
+    startTime: string;
+    endTime: string | null;
+    breakDuration: number;
+    lunchOutAt: Date | null;
+    lunchInAt: Date | null;
+  }, now = new Date()): number {
+    if (entry.endTime) return Math.max(0, entry.duration);
+
+    const start = this.timeToMinutes(entry.startTime);
+    const current = this.timeToMinutes(this.currentTimeInTimezone(now));
+    if (start === null || current === null || current < start) return Math.max(0, entry.duration);
+
+    let breaks = entry.breakDuration;
+    if (entry.lunchOutAt && !entry.lunchInAt) {
+      const lunchOut = this.timeToMinutes(this.currentTimeInTimezone(entry.lunchOutAt));
+      if (lunchOut !== null) breaks += Math.max(0, current - lunchOut);
+    }
+    return Math.max(0, current - start - breaks);
+  }
+
+  async getAdminAttendance(query: GetAttendanceDto) {
+    const page = Math.max(1, Number(query.page ?? 1));
+    const limit = Math.min(100, Math.max(1, Number(query.limit ?? 10)));
+    const dateStr = query.date ?? this.dateInTimezone();
+    const targetDate = this.dateFromKey(dateStr);
+    const isFutureDate = dateStr > this.dateInTimezone();
+    const dayEnd = new Date(targetDate.getTime() + 86400000 - 1);
+
+    const employeeRole = await this.prisma.role.findUnique({ where: { name: 'employee' } });
+    if (!employeeRole) return this.emptyResponse(dateStr, 0);
+
+    const baseWhere: any = { isActive: true, roleId: employeeRole.id };
+    const search = (query.search || query.employeeName || query.employeeEmail || '').trim();
+    if (search) {
+      baseWhere.OR = [
+        { id: { contains: search, mode: 'insensitive' } },
+        { firstName: { contains: search, mode: 'insensitive' } },
+        { middleName: { contains: search, mode: 'insensitive' } },
+        { lastName: { contains: search, mode: 'insensitive' } },
+        { email: { contains: search, mode: 'insensitive' } },
+      ];
+    }
 
     const holiday = await this.holidayService.isHolidayForDate(dateStr);
-    const { holidays, weeklyOffDays } = await this.holidayService.getHolidaysAndWeeklyOffForRange(monthStart, monthEnd);
 
-    const leaveFilter = {
+    const attendanceFilter = { date: targetDate, isActive: true };
+    const approvedLeaveFilter = {
       statusId: 2,
-      startDate: { lte: endOfDay },
+      startDate: { lte: dayEnd },
       endDate: { gte: targetDate },
       isActive: true,
     };
-    const hasLeave = { some: leaveFilter };
-    const noLeave = { none: leaveFilter };
+    const noApprovedLeave = { none: approvedLeaveFilter };
+    const presentWhere: any = { ...baseWhere, attendances: { some: { ...attendanceFilter, statusId: 1 } }, employeeLeaves: noApprovedLeave };
+    const absentWhere: any = { ...baseWhere, attendances: { some: { ...attendanceFilter, statusId: 2 } }, employeeLeaves: noApprovedLeave };
+    const leaveWhere: any = { ...baseWhere, employeeLeaves: { some: approvedLeaveFilter } };
 
-    const attendanceFilter = { date: targetDate, isActive: true };
-    const hasPresentRecord = { some: { ...attendanceFilter, statusId: 1 } };
-    const hasAbsentRecord = { some: { ...attendanceFilter, statusId: 2 } };
-    const noAttendanceRecord = { none: attendanceFilter };
+    const [allCount, presentCount, absentCount, leaveCount] = await Promise.all([
+      this.prisma.user.count({ where: baseWhere }),
+      holiday.isHoliday || isFutureDate ? Promise.resolve(0) : this.prisma.user.count({ where: presentWhere }),
+      holiday.isHoliday || isFutureDate ? Promise.resolve(0) : this.prisma.user.count({ where: absentWhere }),
+      holiday.isHoliday ? Promise.resolve(0) : this.prisma.user.count({ where: leaveWhere }),
+    ]);
+    const stats = {
+      total: allCount,
+      present: presentCount,
+      absent: absentCount,
+      onLeave: leaveCount,
+      notMarked: Math.max(0, allCount - presentCount - absentCount - leaveCount),
+      attendancePercentage: allCount - leaveCount > 0
+        ? Math.round((presentCount / (allCount - leaveCount)) * 1000) / 10
+        : 0,
+    };
 
-    const employeeRole = await this.prisma.role.findUnique({ where: { name: 'employee' } });
-    if (!employeeRole) {
-      return this.emptyResponse(dateStr, 0);
-    }
-
-    const baseWhere: any = { isActive: true, roleId: employeeRole.id };
-    const searchText = (search || employeeName || employeeEmail || '').trim();
-    if (searchText) {
-      baseWhere.OR = [
-        { firstName: { contains: searchText, mode: 'insensitive' } },
-        { lastName: { contains: searchText, mode: 'insensitive' } },
-        { email: { contains: searchText, mode: 'insensitive' } },
-      ];
-    }
-    if (employeeEmail && !searchText) {
-      baseWhere.email = { contains: employeeEmail, mode: 'insensitive' };
-    }
-
-    const queryWhere = { ...baseWhere };
-
-    if (statusFilter === 'present') {
-      queryWhere.attendances = hasPresentRecord;
-      queryWhere.employeeLeaves = noLeave;
-    } else if (statusFilter === 'absent') {
-      queryWhere.attendances = hasAbsentRecord;
-      queryWhere.employeeLeaves = noLeave;
-    } else if (statusFilter === 'on-leave') {
-      queryWhere.employeeLeaves = hasLeave;
-    } else if (statusFilter === 'not-marked' || String(showOnlyNotMarked).toLowerCase() === 'true') {
-      queryWhere.attendances = noAttendanceRecord;
-      queryWhere.employeeLeaves = noLeave;
+    const statusWhere: any = { ...baseWhere };
+    if (isFutureDate && ['present', 'absent', 'not-marked'].includes(query.statusFilter ?? '')) {
+      statusWhere.id = { in: [] };
+    } else if (holiday.isHoliday && query.statusFilter && query.statusFilter !== 'holiday') {
+      statusWhere.id = { in: [] };
+    } else if (query.statusFilter === 'present') {
+      Object.assign(statusWhere, { attendances: presentWhere.attendances, employeeLeaves: noApprovedLeave });
+    } else if (query.statusFilter === 'absent') {
+      Object.assign(statusWhere, { attendances: absentWhere.attendances, employeeLeaves: noApprovedLeave });
+    } else if (query.statusFilter === 'on-leave') {
+      statusWhere.employeeLeaves = { some: approvedLeaveFilter };
+    } else if (query.statusFilter === 'not-marked' || String(query.showOnlyNotMarked).toLowerCase() === 'true') {
+      statusWhere.attendances = { none: attendanceFilter };
+      statusWhere.employeeLeaves = noApprovedLeave;
+    } else if (query.statusFilter === 'holiday' && !holiday.isHoliday) {
+      statusWhere.id = { in: [] };
     }
 
     const [employees, total] = await Promise.all([
       this.prisma.user.findMany({
-        where: queryWhere,
-        select: { id: true, firstName: true, lastName: true, email: true, role: { select: { name: true } } },
-        skip,
-        take: Number(limit),
-        orderBy: { firstName: 'asc' },
-      }),
-      this.prisma.user.count({ where: queryWhere }),
-    ]);
-
-    // Stats always from baseWhere (no status condition)
-    const [totalAll, presentAll, onLeaveAll, absentAll] = await Promise.all([
-      this.prisma.user.count({ where: baseWhere }),
-      this.prisma.user.count({ where: { ...baseWhere, attendances: hasPresentRecord, employeeLeaves: noLeave } }),
-      this.prisma.user.count({ where: { ...baseWhere, employeeLeaves: hasLeave } }),
-      this.prisma.user.count({ where: { ...baseWhere, attendances: hasAbsentRecord, employeeLeaves: noLeave } }),
-    ]);
-
-    const stats = {
-      total: totalAll,
-      present: presentAll,
-      onLeave: onLeaveAll,
-      absent: absentAll,
-      notMarked: totalAll - presentAll - onLeaveAll - absentAll,
-    };
-
-    if (!employees.length) {
-      return { ...this.emptyResponse(dateStr, total), stats, holiday };
-    }
-
-    const employeeIds = employees.map((e) => e.id);
-
-    const [attendances, leaves, monthlyAttendances, monthlyLeaves] = await Promise.all([
-      this.prisma.attendance.findMany({
-        where: { employeeId: { in: employeeIds }, date: targetDate, isActive: true },
-        include: {
-          markedBy: { select: { id: true, firstName: true, lastName: true } },
-          status: true,
-        },
-      }),
-      this.prisma.leave.findMany({
-        where: {
-          employeeId: { in: employeeIds },
-          ...leaveFilter,
-        },
-        include: { leaveType: true },
-      }),
-      this.prisma.attendance.findMany({
-        where: {
-          employeeId: { in: employeeIds },
-          date: { gte: monthStart, lte: monthEnd },
-          isActive: true,
-        },
-        select: { employeeId: true, date: true, statusId: true },
-      }),
-      this.prisma.leave.findMany({
-        where: {
-          employeeId: { in: employeeIds },
-          statusId: 2,
-          startDate: { lte: monthEnd },
-          endDate: { gte: monthStart },
-          isActive: true,
-        },
+        where: statusWhere,
         select: {
-          employeeId: true,
-          startDate: true,
-          endDate: true,
-          isHalfDay: true,
+          id: true,
+          firstName: true,
+          middleName: true,
+          lastName: true,
+          email: true,
+          profilePicture: true,
+          attendances: {
+            where: attendanceFilter,
+            include: {
+              status: true,
+              markedBy: { select: { id: true, firstName: true, lastName: true } },
+            },
+            take: 1,
+          },
+          employeeLeaves: {
+            where: approvedLeaveFilter,
+            include: { leaveType: true },
+            take: 1,
+          },
+          employeeTimeEntries: {
+            where: { date: targetDate, isActive: true },
+            select: {
+              id: true,
+              date: true,
+              startTime: true,
+              endTime: true,
+              breakDuration: true,
+              duration: true,
+              lunchOutAt: true,
+              lunchInAt: true,
+            },
+            take: 1,
+          },
         },
+        skip: (page - 1) * limit,
+        take: limit,
+        orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
       }),
+      this.prisma.user.count({ where: statusWhere }),
     ]);
 
-    const attendanceMap = new Map(attendances.map((a) => [a.employeeId, a]));
-    const leaveMap = new Map(leaves.map((l) => [l.employeeId, l]));
-    const holidayKeySet = new Set(holidays.map((h) => dateKey(h.date)));
-    const monthlyAttendanceMap = new Map<string, Map<string, number>>();
-    for (const record of monthlyAttendances) {
-      const employeeAttendanceMap = monthlyAttendanceMap.get(record.employeeId) ?? new Map<string, number>();
-      employeeAttendanceMap.set(dateKey(record.date), record.statusId);
-      monthlyAttendanceMap.set(record.employeeId, employeeAttendanceMap);
-    }
-
-    const monthlyLeaveMap = new Map<string, Array<{ startDate: Date; endDate: Date; isHalfDay: boolean }>>();
-    for (const leaveRecord of monthlyLeaves) {
-      const employeeLeaves = monthlyLeaveMap.get(leaveRecord.employeeId) ?? [];
-      employeeLeaves.push({
-        startDate: leaveRecord.startDate,
-        endDate: leaveRecord.endDate,
-        isHalfDay: leaveRecord.isHalfDay,
-      });
-      monthlyLeaveMap.set(leaveRecord.employeeId, employeeLeaves);
-    }
-
-    const monthDayKeys: string[] = [];
-    for (let day = new Date(monthStart); day <= monthEnd; day.setUTCDate(day.getUTCDate() + 1)) {
-      monthDayKeys.push(dateKey(day));
-    }
-
-    const data = employees.map((emp) => {
-      const attendance = attendanceMap.get(emp.id) || null;
-      const leave = leaveMap.get(emp.id) || null;
-      const employeeAttendanceMap = monthlyAttendanceMap.get(emp.id) ?? new Map<string, number>();
-      const employeeLeaves = monthlyLeaveMap.get(emp.id) ?? [];
-
-      let monthlyPresentDays = 0;
-      for (const dayKey of monthDayKeys) {
-        if (holidayKeySet.has(dayKey)) {
-          monthlyPresentDays++;
-          continue;
-        }
-
-        const dayOfWeek = new Date(`${dayKey}T00:00:00.000Z`).getUTCDay();
-        if (weeklyOffDays.has(dayOfWeek)) {
-          monthlyPresentDays++;
-          continue;
-        }
-
-        const dayStart = new Date(`${dayKey}T00:00:00.000Z`);
-        const dayEnd = new Date(`${dayKey}T23:59:59.999Z`);
-        const approvedLeave = employeeLeaves.find(
-          (leaveRecord) => leaveRecord.startDate <= dayEnd && leaveRecord.endDate >= dayStart,
-        );
-
-        if (approvedLeave) {
-          monthlyPresentDays += approvedLeave.isHalfDay ? 0.5 : 0;
-          continue;
-        }
-
-        if (employeeAttendanceMap.get(dayKey) === 1) {
-          monthlyPresentDays++;
-        }
-      }
-
-      let effectiveStatus: 'present' | 'absent' | 'on-leave' | 'not-marked' | 'holiday';
-      if (holiday.isHoliday) effectiveStatus = 'holiday';
-      else if (leave) effectiveStatus = 'on-leave';
-      else if (attendance?.statusId === 1) effectiveStatus = 'present';
-      else if (attendance?.statusId === 2) effectiveStatus = 'absent';
-      else effectiveStatus = 'not-marked';
-
+    const data = employees.map((employee) => {
+      const attendance = employee.attendances[0] ?? null;
+      const leave = employee.employeeLeaves[0] ?? null;
+      const timeEntry = employee.employeeTimeEntries[0] ?? null;
+      const effectiveStatus = holiday.isHoliday
+        ? (holiday.isWeeklyOff ? 'weekly-off' : 'holiday')
+        : leave
+          ? 'on-leave'
+          : isFutureDate
+            ? 'future'
+            : attendance?.statusId === 1
+            ? 'present'
+            : attendance?.statusId === 2
+              ? 'absent'
+              : 'not-marked';
       return {
-        employee: emp,
+        employee: {
+          id: employee.id,
+          firstName: employee.firstName,
+          middleName: employee.middleName,
+          lastName: employee.lastName,
+          email: employee.email,
+          profilePicture: employee.profilePicture,
+        },
         effectiveStatus,
+        isFuture: isFutureDate,
         attendance,
         leave,
-        monthlyPresentDays,
+        timeEntry: timeEntry ? { ...timeEntry, workingMinutes: this.timeEntryMinutes(timeEntry) } : null,
       };
     });
 
     return {
       success: true,
       date: dateStr,
-      page: Number(page),
-      limit: Number(limit),
+      page,
+      limit,
       total,
-      totalPages: Math.ceil(total / Number(limit)),
+      totalPages: Math.ceil(total / limit),
       data,
       stats,
       holiday,
-      month: monthStr,
     };
+  }
+
+  async getEmployeeMonthlyAttendance(employeeId: string, query: GetEmployeeMonthlyAttendanceDto) {
+    const currentDate = this.dateInTimezone();
+    const monthStr = query.month ?? currentDate.slice(0, 7);
+    const [year, month] = monthStr.split('-').map(Number);
+    if (year < 1 || month < 1 || month > 12) throw new BadRequestException('Invalid month. Use YYYY-MM.');
+
+    const firstDay = new Date(Date.UTC(year, month - 1, 1));
+    const lastDay = new Date(Date.UTC(year, month, 0));
+    const lastDayEnd = new Date(lastDay.getTime() + 86400000 - 1);
+    const employee = await this.prisma.user.findFirst({
+      where: { id: employeeId, role: { name: 'employee' } },
+      select: {
+        id: true,
+        firstName: true,
+        middleName: true,
+        lastName: true,
+        email: true,
+        profilePicture: true,
+      },
+    });
+    if (!employee) throw new NotFoundException('Employee not found');
+
+    const [attendances, leaves, timeEntries, { holidays, weeklyOffDays }] = await Promise.all([
+      this.prisma.attendance.findMany({
+        where: { employeeId, date: { gte: firstDay, lte: lastDayEnd }, isActive: true },
+        include: { status: true, markedBy: { select: { id: true, firstName: true, lastName: true } } },
+      }),
+      this.prisma.leave.findMany({
+        where: { employeeId, statusId: 2, isActive: true, startDate: { lte: lastDayEnd }, endDate: { gte: firstDay } },
+        include: { leaveType: true },
+      }),
+      this.prisma.timeEntry.findMany({
+        where: { employeeId, date: { gte: firstDay, lte: lastDayEnd }, isActive: true },
+        select: { id: true, date: true, startTime: true, endTime: true, duration: true, breakDuration: true, lunchOutAt: true, lunchInAt: true },
+      }),
+      this.holidayService.getHolidaysAndWeeklyOffForRange(firstDay, lastDayEnd),
+    ]);
+
+    const attendanceMap = new Map(attendances.map((record) => [this.dateKey(record.date), record]));
+    const timeEntryMap = new Map(timeEntries.map((entry) => [this.dateKey(entry.date), entry]));
+    const holidayMap = new Map(holidays.map((holiday) => [this.dateKey(holiday.date), holiday]));
+    const leaveMap = new Map<string, (typeof leaves)[number]>();
+    for (const leave of leaves) {
+      const start = leave.startDate < firstDay ? firstDay : leave.startDate;
+      const end = leave.endDate > lastDayEnd ? lastDayEnd : leave.endDate;
+      for (let date = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate())); date <= end; date.setUTCDate(date.getUTCDate() + 1)) {
+        const key = this.dateKey(date);
+        if (!leaveMap.has(key)) leaveMap.set(key, leave);
+      }
+    }
+
+    const summary = {
+      totalWorkingDays: 0,
+      totalPresentDays: 0,
+      totalAbsentDays: 0,
+      totalLeaveDays: 0,
+      totalHalfDays: 0,
+      totalHolidays: 0,
+      totalWeeklyOffs: 0,
+      totalWorkingHours: 0,
+      attendancePercentage: 0,
+    };
+    const days: Array<Record<string, any>> = [];
+    let denominator = 0;
+    let presentEquivalent = 0;
+    for (let date = new Date(firstDay); date <= lastDay; date.setUTCDate(date.getUTCDate() + 1)) {
+      const day = new Date(date);
+      const key = this.dateKey(day);
+      const isFuture = key > currentDate;
+      const holiday = holidayMap.get(key) ?? null;
+      const isWeeklyOff = weeklyOffDays.has(day.getUTCDay());
+      const attendance = attendanceMap.get(key) ?? null;
+      const leave = leaveMap.get(key) ?? null;
+      const entry = timeEntryMap.get(key) ?? null;
+      const holidayStatus = holiday ? 'holiday' : isWeeklyOff ? 'weekly-off' : null;
+      if (!holidayStatus) summary.totalWorkingDays += 1;
+
+      let effectiveStatus: string;
+      if (holidayStatus) {
+        effectiveStatus = holidayStatus;
+        if (holiday) summary.totalHolidays += 1;
+        else summary.totalWeeklyOffs += 1;
+      } else if (leave) {
+        effectiveStatus = leave.isHalfDay ? 'half-day' : 'approved-leave';
+        if (leave.isHalfDay) {
+          summary.totalHalfDays += 1;
+          if (!isFuture) denominator += 0.5;
+        } else {
+          summary.totalLeaveDays += 1;
+        }
+        if (leave.isHalfDay && !isFuture && attendance?.statusId === 1) {
+          summary.totalPresentDays += 0.5;
+          presentEquivalent += 0.5;
+        }
+      } else if (isFuture) {
+        effectiveStatus = 'future';
+      } else {
+        denominator += 1;
+        if (attendance?.statusId === 1) {
+          effectiveStatus = 'present';
+          summary.totalPresentDays += 1;
+          presentEquivalent += 1;
+        } else if (attendance?.statusId === 2) {
+          effectiveStatus = 'absent';
+          summary.totalAbsentDays += 1;
+        } else {
+          effectiveStatus = 'not-marked';
+        }
+      }
+
+      if (entry) {
+        const workingMinutes = this.timeEntryMinutes(entry);
+        if (!isFuture) summary.totalWorkingHours += workingMinutes / 60;
+        days.push({
+          date: key,
+          effectiveStatus,
+          attendance,
+          timeEntry: { ...entry, workingMinutes },
+          leave: leave ? { id: leave.id, reason: leave.reason, leaveType: leave.leaveType, isHalfDay: leave.isHalfDay } : null,
+          holidayName: holiday?.name ?? (isWeeklyOff ? 'Weekly Off' : null),
+          isFuture,
+        });
+      } else {
+        days.push({
+          date: key,
+          effectiveStatus,
+          attendance,
+          timeEntry: null,
+          leave: leave ? { id: leave.id, reason: leave.reason, leaveType: leave.leaveType, isHalfDay: leave.isHalfDay } : null,
+          holidayName: holiday?.name ?? (isWeeklyOff ? 'Weekly Off' : null),
+          isFuture,
+        });
+      }
+    }
+
+    summary.totalWorkingHours = Math.round(summary.totalWorkingHours * 100) / 100;
+    summary.attendancePercentage = denominator > 0
+      ? Math.round((presentEquivalent / denominator) * 1000) / 10
+      : 0;
+
+    return { success: true, month: monthStr, employee, summary, data: days };
+  }
+
+  async getAttendance(query: GetAttendanceDto) {
+    return this.getAdminAttendance(query);
   }
 
   async markAttendance(

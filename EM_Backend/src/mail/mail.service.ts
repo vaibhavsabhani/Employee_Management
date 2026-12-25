@@ -50,7 +50,13 @@ export class MailService {
       throw new Error(`Brevo API error: ${JSON.stringify(error)}`);
     }
 
-    this.logger.log(`Email sent to ${to}`);
+    const sendResult = (await response.json().catch(() => null)) as {
+      messageId?: string;
+    } | null;
+    const messageId = sendResult?.messageId;
+    this.logger.log(
+      `Brevo accepted email for ${to}${messageId ? ` (messageId: ${messageId})` : ''}`,
+    );
 
     if (userId) {
       await this.prisma.emailLog.create({

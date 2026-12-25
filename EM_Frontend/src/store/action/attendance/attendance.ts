@@ -9,6 +9,13 @@ export const attendanceApi = createApi({
     getAttendance: builder.query({
       query: (params) => ({ url: "/attendance", method: "GET", params }),
     }),
+    getEmployeeMonthlyAttendance: builder.query({
+      query: ({ employeeId, month }: { employeeId: string; month: string }) => ({
+        url: `/attendance/${employeeId}/monthly`,
+        method: "GET",
+        params: { month },
+      }),
+    }),
     getMyAttendance: builder.query({
       query: (params) => ({ url: "/attendance/me", method: "GET", params }),
     }),
@@ -38,6 +45,7 @@ export const attendanceApi = createApi({
 
 export const {
   useLazyGetAttendanceQuery,
+  useLazyGetEmployeeMonthlyAttendanceQuery,
   useMarkAttendanceMutation,
   useLazyGetMyAttendanceQuery,
   useBulkAttendanceMutation,

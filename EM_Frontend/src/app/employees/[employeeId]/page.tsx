@@ -206,7 +206,7 @@ const page = () => {
               <Card className="border-slate-200 shadow-sm flex-4">
                 <CardHeader className="border-b border-slate-100 pb-4">
                   <div className="flex items-center gap-2">
-                    <div className="p-2 bg-slate-100  rounded-lg">
+                    <div className="p-2 bg-slate-100 text-blue-700  rounded-lg">
                       <ShieldCheck className="size-5" />
                     </div>
                     <CardTitle className="text-lg font-semibold">

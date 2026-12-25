@@ -8,6 +8,7 @@ import { BulkAttendanceDto } from './dto/bulk-attendance.dto';
 import { GetAttendanceDto } from './dto/get-attendance.dto';
 import { MarkAttendanceDto } from './dto/mark-attendance.dto';
 import { UpdateAttendanceDto } from './dto/update-attendance.dto';
+import { GetEmployeeMonthlyAttendanceDto } from './dto/get-employee-monthly-attendance.dto';
 
 @ApiTags('Attendance')
 @ApiBearerAuth()
@@ -28,6 +29,16 @@ export class AttendanceController {
   @Roles('admin')
   getAttendance(@Query() query: GetAttendanceDto) {
     return this.attendanceService.getAttendance(query);
+  }
+
+  @ApiOperation({ summary: 'Employee attendance calendar and monthly summary (admin)' })
+  @Get(':employeeId/monthly')
+  @Roles('admin')
+  getEmployeeMonthlyAttendance(
+    @Param('employeeId') employeeId: string,
+    @Query() query: GetEmployeeMonthlyAttendanceDto,
+  ) {
+    return this.attendanceService.getEmployeeMonthlyAttendance(employeeId, query);
   }
 
   @ApiOperation({ summary: 'Mark employee attendance (admin)' })
