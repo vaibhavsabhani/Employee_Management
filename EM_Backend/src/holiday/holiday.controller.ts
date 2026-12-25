@@ -37,7 +37,7 @@ export class HolidayController {
   @ApiOperation({ summary: 'Set weekly off days (admin)' })
   @Put('weekly-off')
   @Roles('admin')
-  setWeeklyOff(@Request() req, @Body() dto: SetWeeklyOffDto) {
+  setWeeklyOff(@Request() req: any, @Body() dto: SetWeeklyOffDto) {
     return this.holidayService.setWeeklyOff(req.user.id, dto);
   }
 
@@ -50,7 +50,7 @@ export class HolidayController {
   @ApiOperation({ summary: 'Create a holiday (admin)' })
   @Post()
   @Roles('admin')
-  createHoliday(@Request() req, @Body() dto: CreateHolidayDto) {
+  createHoliday(@Request() req: any, @Body() dto: CreateHolidayDto) {
     return this.holidayService.createHoliday(req.user.id, dto);
   }
 
@@ -59,7 +59,7 @@ export class HolidayController {
   @Roles('admin')
   updateHoliday(
     @Param('id') id: string,
-    @Request() req,
+    @Request() req: any,
     @Body() dto: UpdateHolidayDto,
   ) {
     return this.holidayService.updateHoliday(id, req.user.id, dto);
@@ -68,7 +68,7 @@ export class HolidayController {
   @ApiOperation({ summary: 'Remove a holiday (admin)' })
   @Delete(':id')
   @Roles('admin')
-  deleteHoliday(@Param('id') id: string, @Request() req) {
+  deleteHoliday(@Param('id') id: string, @Request() req: any) {
     return this.holidayService.deleteHoliday(id, req.user.id);
   }
 }

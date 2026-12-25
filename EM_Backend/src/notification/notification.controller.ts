@@ -21,7 +21,7 @@ export class NotificationController {
 
   @Get()
   getNotifications(
-    @Request() req,
+    @Request() req: any,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
@@ -33,12 +33,12 @@ export class NotificationController {
   }
 
   @Patch('read-all')
-  markAllRead(@Request() req) {
+  markAllRead(@Request() req: any) {
     return this.notificationService.markAllRead(req.user.id);
   }
 
   @Patch(':id/read')
-  markRead(@Request() req, @Param('id') id: string) {
+  markRead(@Request() req: any, @Param('id') id: string) {
     return this.notificationService.markRead(id, req.user.id);
   }
 }

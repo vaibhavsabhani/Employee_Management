@@ -15,11 +15,11 @@ export class NotificationGateway
   implements OnGatewayConnection, OnGatewayDisconnect
 {
   @WebSocketServer()
-  server: Server;
+  server!: Server;
 
   constructor(private readonly jwtService: JwtService) {}
 
-  handleConnection(client: Socket) {
+  handleConnection(client: Socket): void {
     try {
       const token =
         (client.handshake.auth as any)?.token ||
@@ -27,7 +27,10 @@ export class NotificationGateway
           'Bearer ',
           '',
         );
-      if (!token) return client.disconnect();
+      if (!token) {
+        client.disconnect();
+        return;
+      }
       const payload = this.jwtService.verify<{ sub: string }>(token);
       client.data.userId = payload.sub;
       client.join(`user-${payload.sub}`);

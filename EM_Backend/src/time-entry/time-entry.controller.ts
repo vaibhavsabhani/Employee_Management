@@ -44,7 +44,7 @@ export class TimeEntryController {
   @Post()
   @Roles('employee')
   create(
-    @Request() req,
+    @Request() req: any,
     @Body() dto: CreateTimeEntryDto,
   ) {
     return this.timeEntryService.create(
@@ -58,7 +58,7 @@ export class TimeEntryController {
   })
   @Get('me')
   getMyEntries(
-    @Request() req,
+    @Request() req: any,
     @Query() query: GetTimeEntryDto,
   ) {
     return this.timeEntryService.getMyEntries(
@@ -70,7 +70,7 @@ export class TimeEntryController {
   @ApiOperation({ summary: "Today's punch entry & state" })
   @Get('active')
   @Roles('employee')
-  getActive(@Request() req) {
+  getActive(@Request() req: any) {
     return this.timeEntryService.getActive(req.user.id);
   }
 
@@ -79,7 +79,7 @@ export class TimeEntryController {
   })
   @Post('punch')
   @Roles('employee')
-  punch(@Request() req, @Body() dto: PunchDto) {
+  punch(@Request() req: any, @Body() dto: PunchDto) {
     return this.timeEntryService.punch(req.user.id, dto);
   }
 
@@ -100,7 +100,7 @@ export class TimeEntryController {
   @Roles('employee')
   findOne(
     @Param('id') id: string,
-    @Request() req,
+    @Request() req: any,
   ) {
     return this.timeEntryService.findOne(id, req.user.id);
   }
@@ -110,7 +110,7 @@ export class TimeEntryController {
   @Roles('employee')
   resubmit(
     @Param('id') id: string,
-    @Request() req,
+    @Request() req: any,
     @Body() dto: UpdateTimeEntryDto,
   ) {
     return this.timeEntryService.resubmit(id, req.user.id, dto);
@@ -122,7 +122,7 @@ export class TimeEntryController {
   @Patch(':id/status')
   updateStatus(
     @Param('id') id: string,
-    @Request() req,
+    @Request() req: any,
     @Body()
     dto: UpdateTimeEntryStatusDto,
   ) {

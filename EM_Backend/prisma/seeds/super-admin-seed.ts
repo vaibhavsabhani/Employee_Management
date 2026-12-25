@@ -4,6 +4,17 @@ import * as bcrypt from 'bcrypt';
 const prisma = new PrismaClient();
 
 export async function seedSuperAdmin() {
+  const firstName = process.env.SEED_SUPER_ADMIN_FIRST_NAME?.trim();
+  const lastName = process.env.SEED_SUPER_ADMIN_LAST_NAME?.trim();
+  const email = process.env.SEED_SUPER_ADMIN_EMAIL?.trim();
+  const password = process.env.SEED_SUPER_ADMIN_PASSWORD;
+
+  if (!firstName || !lastName || !email || !password?.trim()) {
+    throw new Error(
+      'Set SEED_SUPER_ADMIN_FIRST_NAME, SEED_SUPER_ADMIN_LAST_NAME, SEED_SUPER_ADMIN_EMAIL, and SEED_SUPER_ADMIN_PASSWORD in EM_Backend/.env',
+    );
+  }
+
   const superAdminRole = await prisma.role.findUnique({
     where: { name: 'super_admin' },
   });
@@ -13,7 +24,7 @@ export async function seedSuperAdmin() {
   }
 
   const existing = await prisma.user.findUnique({
-    where: { email: 'vaibhavsabhani.prolix@gmail.com' },
+    where: { email },
   });
 
   if (existing) {
@@ -21,13 +32,13 @@ export async function seedSuperAdmin() {
     return;
   }
 
-  const hashedPassword = await bcrypt.hash('SuperAdmin@123', 10);
+  const hashedPassword = await bcrypt.hash(password, 10);
 
   await prisma.user.create({
     data: {
-      firstName: 'Vaibhav',
-      lastName: 'Sabhani',
-      email: 'vaibhavsabhani.prolix@gmail.com',
+      firstName,
+      lastName,
+      email,
       password: hashedPassword,
       roleId: superAdminRole.id,
       isActive: true,

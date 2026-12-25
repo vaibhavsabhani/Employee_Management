@@ -7,7 +7,7 @@ export class ResetPasswordDto {
     description: 'Password reset token',
   })
   @IsString()
-  token: string;
+  token!: string;
 
   @ApiProperty({
     example: 'Admin@123',
@@ -15,5 +15,5 @@ export class ResetPasswordDto {
     minLength: 8,
   })
   @MinLength(8)
-  password: string;
+  password!: string;
 }

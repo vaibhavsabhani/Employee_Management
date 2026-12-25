@@ -56,14 +56,14 @@ export class UserController {
 
   @ApiOperation({ summary: 'Get my profile' })
   @Get('me')
-  getMe(@Request() req) {
+  getMe(@Request() req: any) {
     return this.userService.findOne(req.user.id);
   }
 
   @ApiOperation({ summary: 'Update my profile (email excluded)' })
   @Patch('me')
   updateMe(
-    @Request() req,
+    @Request() req: any,
     @Body() dto: UpdateProfileDto,
   ) {
     return this.userService.updateProfile(req.user.id, dto);

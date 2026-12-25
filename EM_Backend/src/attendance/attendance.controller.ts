@@ -19,7 +19,7 @@ export class AttendanceController {
   @ApiOperation({ summary: 'My attendance history (employee)' })
   @Get('me')
   @Roles('employee')
-  getMyAttendance(@Request() req, @Query('month') month?: string) {
+  getMyAttendance(@Request() req: any, @Query('month') month?: string) {
     return this.attendanceService.getMyAttendance(req.user.id, { month });
   }
 
@@ -33,7 +33,7 @@ export class AttendanceController {
   @ApiOperation({ summary: 'Mark employee attendance (admin)' })
   @Post('mark')
   @Roles('admin')
-  markAttendance(@Request() req, @Body() dto: MarkAttendanceDto) {
+  markAttendance(@Request() req: any, @Body() dto: MarkAttendanceDto) {
     return this.attendanceService.markAttendance(
       req.user.id,
       req.user.role?.name,
@@ -44,14 +44,14 @@ export class AttendanceController {
   @ApiOperation({ summary: 'Update attendance by id (admin / super admin)' })
   @Patch(':id')
   @Roles('admin')
-  updateAttendance(@Param('id') id: string, @Request() req, @Body() dto: UpdateAttendanceDto) {
+  updateAttendance(@Param('id') id: string, @Request() req: any, @Body() dto: UpdateAttendanceDto) {
     return this.attendanceService.updateAttendance(id, req.user.id, req.user.role?.name, dto);
   }
 
   @ApiOperation({ summary: 'Bulk mark or clear attendance (admin / super admin)' })
   @Post('bulk')
   @Roles('admin')
-  bulkAttendance(@Request() req, @Body() dto: BulkAttendanceDto) {
+  bulkAttendance(@Request() req: any, @Body() dto: BulkAttendanceDto) {
     return this.attendanceService.bulkAttendance(req.user.id, req.user.role?.name, dto);
   }
 }

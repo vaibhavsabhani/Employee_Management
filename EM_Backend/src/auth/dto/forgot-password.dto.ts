@@ -7,5 +7,5 @@ export class ForgotPasswordDto {
     description: 'Registered email address',
   })
   @IsEmail()
-  email: string;
+  email!: string;
 }

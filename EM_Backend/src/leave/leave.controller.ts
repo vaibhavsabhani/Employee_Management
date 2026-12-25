@@ -34,13 +34,13 @@ export class LeaveController {
   @ApiOperation({ summary: 'Apply for leave' })
   @Post()
   @Roles('employee')
-  create(@Request() req, @Body() dto: CreateLeaveDto) {
+  create(@Request() req: any, @Body() dto: CreateLeaveDto) {
     return this.leaveService.create(req.user.id, dto);
   }
 
   @ApiOperation({ summary: 'My leave requests' })
   @Get('me')
-  getMyLeaves(@Request() req, @Query() query: GetLeaveDto) {
+  getMyLeaves(@Request() req: any, @Query() query: GetLeaveDto) {
     return this.leaveService.getMyLeaves(req.user.id, query);
   }
 
@@ -54,7 +54,7 @@ export class LeaveController {
   @Patch(':id/status')
   updateStatus(
     @Param('id') id: string,
-    @Request() req,
+    @Request() req: any,
     @Body() dto: UpdateLeaveStatusDto,
   ) {
     return this.leaveService.updateStatus(id, req.user.id, dto);

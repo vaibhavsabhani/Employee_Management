@@ -1,5 +1,5 @@
+import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
-import { seedAdmin } from './admin-seed';
 import { seedRoles } from './role-seed';
 import { seedSuperAdmin } from './super-admin-seed';
 import { seedTimeEntryStatuses } from './time-entry-status.seed';
@@ -14,7 +14,6 @@ async function main() {
 
   await seedRoles();
   await seedSuperAdmin();
-  await seedAdmin();
   await seedTimeEntryStatuses();
   await seedLeaveTypes();
   await seedLeaveStatuses();
