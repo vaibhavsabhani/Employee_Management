@@ -5,7 +5,11 @@ import { Header } from "./Header";
 import { AppSidebar } from "./Siderbar";
 import { SidebarInset, SidebarProvider } from "../ui/sidebar";
 import { useEffect, useState } from "react";
-import { getCookie } from "@/src/lib/cookieStorage";
+import {
+  clearAuthCookies,
+  getCookie,
+  getJwtExpiration,
+} from "@/src/lib/cookieStorage";
 import { useGetMyProfileQuery } from "@/src/store/action/employee/employee";
 import { isRouteAllowed } from "@/src/constant/routeAccess";
 
@@ -16,11 +20,14 @@ type MainLayoutProps = {
 const authRoutes = ["/login", "/forget-password", "/reset-password"];
 
 export function MainLayout({ children }: MainLayoutProps) {
+  
   const pathname = usePathname();
-
   const router = useRouter();
 
   const [userRole, setUserRole] = useState<string | null>(null);
+  const isAuthRoute = authRoutes.some(
+    (route) => pathname === route || pathname.startsWith(`${route}/`),
+  );
 
   useEffect(() => {
     if (isAuthRoute) {
@@ -28,9 +35,18 @@ export function MainLayout({ children }: MainLayoutProps) {
     }
     const token = getCookie("accessToken");
     if (!token) {
+      clearAuthCookies();
       router.replace("/login");
       return;
     }
+
+    const expiresAt = getJwtExpiration(token);
+    if (!expiresAt || expiresAt <= Date.now()) {
+      clearAuthCookies();
+      router.replace("/login");
+      return;
+    }
+
     const role = getCookie("role");
     setUserRole(role);
 
@@ -38,15 +54,33 @@ export function MainLayout({ children }: MainLayoutProps) {
     if (!isRouteAllowed(pathname, role)) {
       router.replace("/");
     }
-  }, [router, pathname]);
 
-  const isAuthRoute = authRoutes.some(
-    (route) => pathname === route || pathname.startsWith(`${route}/`),
-  );
+    const expiryTimer = window.setTimeout(() => {
+      clearAuthCookies();
+      router.replace("/login");
+    }, expiresAt - Date.now());
 
-  const { data: profileData } = useGetMyProfileQuery(undefined, {
+    return () => window.clearTimeout(expiryTimer);
+  }, [isAuthRoute, router, pathname]);
+
+  const { data: profileData, error: profileError } = useGetMyProfileQuery(undefined, {
     skip: isAuthRoute,
   });
+
+  useEffect(() => {
+    if (
+      isAuthRoute ||
+      !profileError ||
+      !('status' in profileError) ||
+      profileError.status !== 401
+    ) {
+      return;
+    }
+
+    clearAuthCookies();
+    router.replace("/login");
+  }, [isAuthRoute, profileError, router]);
+
   const user = (profileData as any)?.user;
   const userName = user
     ? `${user.firstName ?? ""} ${user.lastName ?? ""}`.trim()

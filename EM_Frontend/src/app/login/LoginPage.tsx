@@ -25,7 +25,7 @@ import {
 import { useLoginMutation } from "@/src/store/action";
 import { Toast } from "@/src/components/custom/Toast";
 import { LoginResponse } from "@/src/types/auth.types";
-import { setCookie } from "@/src/lib/cookieStorage";
+import { getJwtExpiration, setCookie } from "@/src/lib/cookieStorage";
 
 const LoginPage = () => {
   const router = useRouter();
@@ -41,9 +41,15 @@ const LoginPage = () => {
   const onSubmit = async (data: LoginFormValues) => {
     try {
       const loginResponse = (await login(data).unwrap()) as LoginResponse;
-      setCookie("accessToken", loginResponse.accessToken);
-      setCookie("user", JSON.stringify(loginResponse.user));
-      setCookie("role", loginResponse.user.role.name);
+      const tokenExpiresAt = getJwtExpiration(loginResponse.accessToken);
+      if (!tokenExpiresAt || tokenExpiresAt <= Date.now()) {
+        throw new Error("The server returned an invalid access token.");
+      }
+
+      const expiresAt = new Date(tokenExpiresAt);
+      setCookie("accessToken", loginResponse.accessToken, expiresAt);
+      setCookie("user", JSON.stringify(loginResponse.user), expiresAt);
+      setCookie("role", loginResponse.user.role.name, expiresAt);
       Toast(loginResponse, "success");
       router.push("/");
     } catch (error) {

@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 
 import * as bcrypt from 'bcrypt';
-import { createHash, randomBytes } from 'crypto';
+import { createHash, randomBytes, randomUUID } from 'crypto';
 
 import { JwtService } from '@nestjs/jwt';
 
@@ -79,33 +79,54 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password');
     }
 
+    const sessionId = randomUUID();
     const payload = {
       sub: user.id,
       email: user.email,
       role: user.role.name,
+      sid: sessionId,
     };
 
     const accessToken = await this.jwtService.signAsync(payload);
 
-    // Log login activity
+    // A missing logout request (for example, after cookies are cleared) leaves
+    // the previous login open. Close the most recent open login at this login
+    // time and record it as a logout.
     const ip = this.extractIp(req);
     const ua = (req.headers['user-agent'] as string) ?? '';
     const { browser, os, device } = this.parseAgent(ua);
     const { country, city, region } = this.getGeo(ip);
+    const loginAt = new Date();
 
-    await this.prisma.userActivityLog.create({
-      data: {
-        userId: user.id,
-        action: 'LOGIN',
-        ipAddress: ip,
-        userAgent: ua || null,
-        browser,
-        os,
-        device,
-        country,
-        city,
-        region,
-      },
+    await this.prisma.$transaction(async (tx) => {
+      const previousLogin = await tx.userActivityLog.findFirst({
+        where: { userId: user.id, action: 'LOGIN', logoutAt: null },
+        orderBy: { loginAt: 'desc' },
+      });
+
+      if (previousLogin) {
+        await tx.userActivityLog.update({
+          where: { id: previousLogin.id },
+          data: { logoutAt: loginAt, action: 'LOGOUT' },
+        });
+      }
+
+      await tx.userActivityLog.create({
+        data: {
+          id: sessionId,
+          userId: user.id,
+          action: 'LOGIN',
+          loginAt,
+          ipAddress: ip,
+          userAgent: ua || null,
+          browser,
+          os,
+          device,
+          country,
+          city,
+          region,
+        },
+      });
     });
 
     const { password: _, ...userResponse } = user;
@@ -118,18 +139,11 @@ export class AuthService {
     };
   }
 
-  async logout(userId: string) {
-    const latestLog = await this.prisma.userActivityLog.findFirst({
-      where: { userId, action: 'LOGIN', logoutAt: null },
-      orderBy: { loginAt: 'desc' },
+  async logout(userId: string, sessionId: string) {
+    await this.prisma.userActivityLog.updateMany({
+      where: { id: sessionId, userId, action: 'LOGIN', logoutAt: null },
+      data: { logoutAt: new Date(), action: 'LOGOUT' },
     });
-
-    if (latestLog) {
-      await this.prisma.userActivityLog.update({
-        where: { id: latestLog.id },
-        data: { logoutAt: new Date(), action: 'LOGOUT' },
-      });
-    }
 
     return {
       success: true,

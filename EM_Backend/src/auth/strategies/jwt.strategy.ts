@@ -31,17 +31,32 @@ export class JwtStrategy extends PassportStrategy(
   }
 
   async validate(payload: any) {
-    const user =
-      await this.prisma.user.findUnique({
+    if (!payload?.sub || !payload?.sid) {
+      throw new UnauthorizedException();
+    }
+
+    const [user, session] = await Promise.all([
+      this.prisma.user.findUnique({
         where: {
           id: payload.sub,
         },
         include: {
           role: true,
         },
-      });
+      }),
+      this.prisma.userActivityLog.findUnique({
+        where: { id: payload.sid },
+      }),
+    ]);
 
-    if (!user || !user.isActive) {
+    if (
+      !user ||
+      !user.isActive ||
+      !session ||
+      session.userId !== user.id ||
+      session.action !== 'LOGIN' ||
+      session.logoutAt
+    ) {
       throw new UnauthorizedException();
     }
 
@@ -50,6 +65,6 @@ export class JwtStrategy extends PassportStrategy(
       ...userData
     } = user;
 
-    return userData;
+    return { ...userData, sessionId: session.id };
   }
 }
