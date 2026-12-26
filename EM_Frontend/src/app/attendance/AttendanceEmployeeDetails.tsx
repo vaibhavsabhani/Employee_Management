@@ -43,7 +43,8 @@ type AttendanceDay = {
   holidayName?: string | null;
 };
 
-const monthNow = () => new Intl.DateTimeFormat("en-CA", { timeZone: process.env.NEXT_PUBLIC_APP_TIMEZONE ?? "Asia/Kolkata" }).format(new Date()).slice(0, 7);
+const todayNow = () => new Intl.DateTimeFormat("en-CA", { timeZone: process.env.NEXT_PUBLIC_APP_TIMEZONE ?? "Asia/Kolkata" }).format(new Date());
+const monthNow = () => todayNow().slice(0, 7);
 
 function initials(firstName: string, lastName: string) {
   return `${firstName.charAt(0)}${lastName.charAt(0)}`.toUpperCase();
@@ -68,6 +69,7 @@ function statusLabel(day?: AttendanceDay) {
     case "present": return "Present";
     case "absent": return "Absent";
     case "approved-leave": return "Approved leave";
+    case "on-leave": return "Approved leave";
     case "half-day": return "Half day";
     case "holiday": return "Holiday";
     case "weekly-off": return "Weekly off";
@@ -78,14 +80,15 @@ function statusLabel(day?: AttendanceDay) {
 
 function statusStyles(status: string, selected: boolean) {
   const colors: Record<string, string> = {
-    present: "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100",
-    absent: "border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100",
-    "approved-leave": "border-orange-200 bg-orange-50 text-orange-800 hover:bg-orange-100",
-    "half-day": "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100",
-    holiday: "border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200",
-    "weekly-off": "border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200",
-    future: "border-border bg-background text-muted-foreground hover:bg-muted",
-    "not-marked": "border-border bg-muted/30 text-muted-foreground hover:bg-muted/60",
+    present: "border-emerald-300 bg-emerald-100 text-emerald-900 hover:bg-emerald-200 dark:border-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-200 dark:hover:bg-emerald-900/80",
+    absent: "border-rose-300 bg-rose-100 text-rose-900 hover:bg-rose-200 dark:border-rose-700 dark:bg-rose-950/70 dark:text-rose-200 dark:hover:bg-rose-900/80",
+    "approved-leave": "border-orange-300 bg-orange-100 text-orange-900 hover:bg-orange-200 dark:border-orange-700 dark:bg-orange-950/70 dark:text-orange-200 dark:hover:bg-orange-900/80",
+    "on-leave": "border-orange-300 bg-orange-100 text-orange-900 hover:bg-orange-200 dark:border-orange-700 dark:bg-orange-950/70 dark:text-orange-200 dark:hover:bg-orange-900/80",
+    "half-day": "border-amber-300 bg-amber-100 text-amber-900 hover:bg-amber-200 dark:border-amber-700 dark:bg-amber-950/70 dark:text-amber-200 dark:hover:bg-amber-900/80",
+    holiday: "border-sky-300 bg-sky-100 text-sky-900 hover:bg-sky-200 dark:border-sky-700 dark:bg-sky-950/70 dark:text-sky-200 dark:hover:bg-sky-900/80",
+    "weekly-off": "border-slate-300 bg-slate-200 text-slate-800 hover:bg-slate-300 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700",
+    future: "border-border bg-background text-muted-foreground hover:bg-muted dark:bg-background/70",
+    "not-marked": "border-border bg-muted/50 text-muted-foreground hover:bg-muted dark:bg-muted/30 dark:hover:bg-muted/50",
   };
   return `${colors[status] ?? colors["not-marked"]} ${selected ? "ring-2 ring-primary ring-offset-1" : ""}`;
 }
@@ -123,7 +126,7 @@ export default function AttendanceEmployeeDetails({
 }) {
   const router = useRouter();
   const [month, setMonth] = useState(monthNow);
-  const [selectedDate, setSelectedDate] = useState("");
+  const [selectedDate, setSelectedDate] = useState(todayNow);
   const [getMonthlyAttendance, result] = useLazyGetEmployeeMonthlyAttendanceQuery();
   const data = result.data;
   const employee: Employee | undefined = data?.employee;
@@ -135,7 +138,7 @@ export default function AttendanceEmployeeDetails({
   }, [employeeId, getMonthlyAttendance, month]);
 
   useEffect(() => {
-    setSelectedDate(`${month}-01`);
+    setSelectedDate(month === monthNow() ? todayNow() : `${month}-01`);
   }, [month]);
 
   const selectedDay = byDate.get(selectedDate);
@@ -172,7 +175,7 @@ export default function AttendanceEmployeeDetails({
         className={`flex min-h-[3.35rem] flex-col items-center justify-center rounded-lg border px-0.5 py-1 transition sm:min-h-[4.5rem] sm:rounded-xl ${statusStyles(effectiveStatus, selected)} ${info.isToday ? "font-bold" : ""}`}
       >
         <span className="text-xs font-semibold sm:text-sm">{info.day}</span>
-        <span className="mt-0.5 max-w-full truncate px-0.5 text-[8px] leading-tight sm:text-[10px]">{effectiveStatus === "approved-leave" ? "Leave" : effectiveStatus === "weekly-off" ? "Off" : effectiveStatus === "not-marked" ? "—" : statusLabel(item)}</span>
+        <span className="mt-0.5 max-w-full truncate px-0.5 text-[8px] leading-tight sm:text-[10px]">{effectiveStatus === "approved-leave" || effectiveStatus === "on-leave" ? "Leave" : effectiveStatus === "weekly-off" ? "Off" : effectiveStatus === "not-marked" ? "—" : statusLabel(item)}</span>
       </button>
     );
   };
@@ -253,7 +256,7 @@ export default function AttendanceEmployeeDetails({
                   <LegendItem label="Absent" color="bg-rose-500" />
                   <LegendItem label="Approved leave" color="bg-orange-500" />
                   <LegendItem label="Half day" color="bg-amber-500" />
-                  <LegendItem label="Holiday" color="bg-slate-500" />
+                  <LegendItem label="Holiday" color="bg-sky-500" />
                   <LegendItem label="Weekly off" color="bg-slate-400" />
                   <LegendItem label="Future / not marked" color="bg-muted-foreground/30" />
                 </>

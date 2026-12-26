@@ -35,8 +35,20 @@ import {
   TableRow,
 } from "@/src/components/ui/table";
 import {
+  useMarkAttendanceMutation,
   useLazyGetAttendanceQuery,
+  useUpdateAttendanceMutation,
 } from "@/src/store/action/attendance/attendance";
+import { Toast } from "@/src/components/custom/Toast";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/src/components/ui/alert-dialog";
 
 type EmployeeRow = {
   employee: {
@@ -48,6 +60,7 @@ type EmployeeRow = {
     profilePicture?: string | null;
   };
   effectiveStatus: string;
+  attendance?: { id: string; statusId: number } | null;
   timeEntry: {
     startTime: string;
     endTime: string | null;
@@ -145,6 +158,11 @@ export default function AttendanceManagement() {
   const [status, setStatus] = useState("all");
   const [page, setPage] = useState(1);
   const [getAttendance, attendanceQuery] = useLazyGetAttendanceQuery();
+  const [markAttendance] = useMarkAttendanceMutation();
+  const [updateAttendance] = useUpdateAttendanceMutation();
+  const [savingEmployeeId, setSavingEmployeeId] = useState<string | null>(null);
+  const [savingStatusId, setSavingStatusId] = useState<number | null>(null);
+  const [pendingStatusChange, setPendingStatusChange] = useState<{ row: EmployeeRow; statusId: number } | null>(null);
   const response = attendanceQuery.data;
   const rows: EmployeeRow[] = response?.data ?? [];
 
@@ -166,6 +184,36 @@ export default function AttendanceManagement() {
     setDebouncedSearch("");
     setStatus("all");
     setPage(1);
+  };
+
+  const saveStatus = async (row: EmployeeRow, statusId: number) => {
+    setSavingEmployeeId(row.employee.id);
+    setSavingStatusId(statusId);
+    try {
+      if (row.attendance?.id) {
+        await updateAttendance({ id: row.attendance.id, statusId }).unwrap();
+      } else {
+        await markAttendance({ employeeId: row.employee.id, date, statusId }).unwrap();
+      }
+      Toast({ message: `Attendance marked as ${statusId === 1 ? "Present" : "Absent"}.` });
+      const params: Record<string, string | number> = { date, page, limit: 10 };
+      if (debouncedSearch) params.search = debouncedSearch;
+      if (status !== "all") params.statusFilter = status;
+      void getAttendance(params);
+      return true;
+    } catch (error) {
+      Toast({ error }, "error");
+      return false;
+    } finally {
+      setSavingEmployeeId(null);
+      setSavingStatusId(null);
+    }
+  };
+
+  const confirmStatusChange = async () => {
+    if (!pendingStatusChange) return;
+    const saved = await saveStatus(pendingStatusChange.row, pendingStatusChange.statusId);
+    if (saved) setPendingStatusChange(null);
   };
 
   const errorMessage = attendanceQuery.error
@@ -283,6 +331,8 @@ export default function AttendanceManagement() {
                     const person = row.employee;
                     const fullName = [person.firstName, person.middleName, person.lastName].filter(Boolean).join(" ");
                     const badge = statusPresentation(row.effectiveStatus);
+                    const canEditStatus = !["on-leave", "holiday", "weekly-off"].includes(row.effectiveStatus);
+                    const isSaving = savingEmployeeId === person.id;
                     return (
                       <TableRow key={person.id} className="hover:bg-muted/20">
                         <TableCell className="px-4 py-3.5">
@@ -302,9 +352,37 @@ export default function AttendanceManagement() {
                         <TableCell className="px-4 py-3.5 text-sm tabular-nums text-foreground">{displayMinutes(row.timeEntry?.workingMinutes)}</TableCell>
                         <TableCell className="px-4 py-3.5"><span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${badge.styles}`}>{badge.label}</span></TableCell>
                         <TableCell className="px-4 py-3.5 text-right">
-                          <Button variant="outline" size="sm" className="gap-1.5" onClick={() => router.push(`/attendance/${encodeURIComponent(person.id)}`)} aria-label={`View attendance for ${fullName}`}>
-                            <Eye className="size-3.5" /> View
-                          </Button>
+                          <div className="flex flex-wrap justify-end gap-1.5">
+                            {canEditStatus && (
+                              <>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant={row.effectiveStatus === "present" ? "default" : "outline"}
+                                  className="h-8 px-2.5 text-xs"
+                                  disabled={isSaving || row.effectiveStatus === "present"}
+                                  onClick={() => setPendingStatusChange({ row, statusId: 1 })}
+                                  aria-label={`Mark ${fullName} present on ${date}`}
+                                >
+                                  {isSaving && savingStatusId === 1 ? <Loader2 className="size-3 animate-spin" /> : "Present"}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant={row.effectiveStatus === "absent" ? "destructive" : "outline"}
+                                  className="h-8 px-2.5 text-xs"
+                                  disabled={isSaving || row.effectiveStatus === "absent"}
+                                  onClick={() => setPendingStatusChange({ row, statusId: 2 })}
+                                  aria-label={`Mark ${fullName} absent on ${date}`}
+                                >
+                                  {isSaving && savingStatusId === 2 ? <Loader2 className="size-3 animate-spin" /> : "Absent"}
+                                </Button>
+                              </>
+                            )}
+                            <Button variant="outline" size="sm" className="h-8 gap-1.5 px-2.5 text-xs" onClick={() => router.push(`/attendance/${encodeURIComponent(person.id)}`)} aria-label={`View attendance for ${fullName}`}>
+                              <Eye className="size-3.5" /> View
+                            </Button>
+                          </div>
                         </TableCell>
                       </TableRow>
                     );
@@ -322,6 +400,61 @@ export default function AttendanceManagement() {
           </>
         )}
       </Card>
+
+      <AlertDialog
+        open={pendingStatusChange !== null}
+        onOpenChange={(open) => { if (!open && !savingEmployeeId) setPendingStatusChange(null); }}
+      >
+        <AlertDialogContent className="gap-0 overflow-hidden p-0 sm:max-w-md">
+          <div className="flex items-start gap-3 border-b border-border px-5 py-5 sm:px-6">
+            <div className={`flex size-10 shrink-0 items-center justify-center rounded-xl ${pendingStatusChange?.statusId === 2 ? "bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300" : "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"}`}>
+              {pendingStatusChange?.statusId === 2 ? <UserRoundX className="size-5" /> : <CheckCircle2 className="size-5" />}
+            </div>
+            <AlertDialogHeader className="place-items-start gap-1 text-left">
+              <AlertDialogTitle className="text-base font-semibold">Confirm status change</AlertDialogTitle>
+              <AlertDialogDescription>
+                Review this attendance update before saving.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+          </div>
+
+          {pendingStatusChange && (
+            <div className="space-y-3 px-5 py-4 sm:px-6">
+              <div className="rounded-xl border border-border bg-muted/30 p-3.5">
+                <dl className="grid grid-cols-[5.5rem_1fr] gap-x-3 gap-y-3 text-sm">
+                  <dt className="text-muted-foreground">Employee</dt>
+                  <dd className="font-medium text-foreground">{[pendingStatusChange.row.employee.firstName, pendingStatusChange.row.employee.middleName, pendingStatusChange.row.employee.lastName].filter(Boolean).join(" ")}</dd>
+                  <dt className="text-muted-foreground">Date</dt>
+                  <dd className="font-medium text-foreground">{new Date(`${date}T12:00:00`).toLocaleDateString("en-IN", { dateStyle: "long" })}</dd>
+                  <dt className="text-muted-foreground">Current</dt>
+                  <dd className="font-medium text-foreground">{statusPresentation(pendingStatusChange.row.effectiveStatus).label}</dd>
+                  <dt className="text-muted-foreground">New status</dt>
+                  <dd>
+                    <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ${pendingStatusChange.statusId === 2 ? "bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300" : "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"}`}>
+                      {pendingStatusChange.statusId === 1 ? "Present" : "Absent"}
+                    </span>
+                  </dd>
+                </dl>
+              </div>
+              <p className="text-sm text-muted-foreground">Are you sure you want to apply this change?</p>
+            </div>
+          )}
+
+          <AlertDialogFooter className="mx-0 mb-0 border-t border-border bg-muted/20 px-5 py-4 sm:px-6">
+            <AlertDialogCancel disabled={savingEmployeeId !== null}>Cancel</AlertDialogCancel>
+            <Button
+              type="button"
+              variant={pendingStatusChange?.statusId === 2 ? "destructive" : "default"}
+              className="h-8 px-3"
+              disabled={!pendingStatusChange || savingEmployeeId !== null}
+              onClick={() => void confirmStatusChange()}
+            >
+              {savingEmployeeId !== null && <Loader2 className="size-4 animate-spin" />}
+              {pendingStatusChange?.statusId === 1 ? "Confirm Present" : "Confirm Absent"}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
     </main>
   );
