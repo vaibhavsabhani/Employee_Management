@@ -69,6 +69,11 @@ export class TimeEntryService {
     return new Date(`${this.todayDateStr()}T00:00:00.000Z`);
   }
 
+  /** Format a stored calendar date without shifting it to the server timezone. */
+  private dateKey(date: Date): string {
+    return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
+  }
+
   /** The employee's approved leave covering today, if any. */
   private async todayApprovedLeave(employeeId: string) {
     const dateStr = this.todayDateStr();
