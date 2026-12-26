@@ -267,6 +267,22 @@ export class TimeEntryService {
 
   /** Clock in — creates today's entry. One per day. */
   private async clockIn(employeeId: string) {
+    const missedClockOut = await this.prisma.timeEntry.findFirst({
+      where: {
+        employeeId,
+        isActive: true,
+        endTime: null,
+        date: { lt: this.todayStart() },
+      },
+      orderBy: { date: 'asc' },
+    });
+    if (missedClockOut) {
+      const missedDate = this.dateKey(missedClockOut.date);
+      throw new BadRequestException(
+        `Submit a missed clock-out correction for ${missedDate} before clocking in today.`,
+      );
+    }
+
     const existing = await this.findTodayEntry(employeeId);
     if (existing) {
       throw new BadRequestException(

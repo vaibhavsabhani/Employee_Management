@@ -283,6 +283,12 @@ const AdminTimeEntryPage = () => {
         const isMissedClockOutCorrection = row.original.notes?.startsWith(
           "Missed clock-out correction submitted for admin review.",
         );
+        const isLegacyMissedClockOut = row.original.notes?.startsWith(
+          "Auto missed clock-out backfilled to 19:00 for production cutover.",
+        );
+        const isLegacyAutoApproved = row.original.notes?.includes(
+          "Legacy 7 PM backfill auto-approved by production script.",
+        );
         return (
           <div className="flex flex-col items-start gap-1">
             {row.original.endTime ?? (
@@ -290,9 +296,13 @@ const AdminTimeEntryPage = () => {
                 In progress
               </span>
             )}
-            {isMissedClockOutCorrection && (
+            {(isMissedClockOutCorrection || isLegacyMissedClockOut) && (
               <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-200">
-                Missed clock-out correction
+                {isLegacyAutoApproved
+                  ? "Legacy 7 PM auto-approved"
+                  : isLegacyMissedClockOut
+                    ? "Legacy 7 PM backfill"
+                    : "Missed clock-out correction"}
               </span>
             )}
           </div>

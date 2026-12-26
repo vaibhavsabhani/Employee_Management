@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Coffee,
   LogIn,
@@ -72,6 +72,7 @@ export const PunchClock = ({ onChanged }: { onChanged?: () => void }) => {
   const [notes, setNotes] = useState("");
   const [notesError, setNotesError] = useState("");
   const [correctionEntry, setCorrectionEntry] = useState<MissedClockOutEntry | null>(null);
+  const [autoPromptedMissedClockOut, setAutoPromptedMissedClockOut] = useState(false);
   const [correctionEndTime, setCorrectionEndTime] = useState("");
   const [correctionBreakDuration, setCorrectionBreakDuration] = useState("0");
   const [correctionNotes, setCorrectionNotes] = useState("");
@@ -136,12 +137,25 @@ export const PunchClock = ({ onChanged }: { onChanged?: () => void }) => {
     }
   };
 
-  const openCorrection = (missedEntry: MissedClockOutEntry) => {
+  const openCorrection = useCallback((missedEntry: MissedClockOutEntry) => {
     setCorrectionEntry(missedEntry);
     setCorrectionEndTime("");
     setCorrectionBreakDuration(String(missedEntry.breakDuration ?? 0));
     setCorrectionNotes("");
-  };
+  }, []);
+
+  useEffect(() => {
+    if (
+      !isLoading &&
+      state === "not_clocked_in" &&
+      missedClockOutEntries.length > 0 &&
+      !correctionEntry &&
+      !autoPromptedMissedClockOut
+    ) {
+      setAutoPromptedMissedClockOut(true);
+      openCorrection(missedClockOutEntries[0]);
+    }
+  }, [isLoading, state, missedClockOutEntries, correctionEntry, autoPromptedMissedClockOut, openCorrection]);
 
   const closeCorrection = (open: boolean) => {
     if (open || correctionBusy) return;
@@ -167,11 +181,16 @@ export const PunchClock = ({ onChanged }: { onChanged?: () => void }) => {
         notes: correctionNotes.trim(),
       }).unwrap();
       Toast(result, "success");
-      setCorrectionEntry(null);
-      setCorrectionEndTime("");
-      setCorrectionBreakDuration("0");
-      setCorrectionNotes("");
-      await refetch();
+      const refreshed = await refetch();
+      const nextMissedEntry = refreshed.data?.missedClockOutEntries?.[0];
+      if (nextMissedEntry) {
+        openCorrection(nextMissedEntry);
+      } else {
+        setCorrectionEntry(null);
+        setCorrectionEndTime("");
+        setCorrectionBreakDuration("0");
+        setCorrectionNotes("");
+      }
       onChanged?.();
     } catch (error) {
       Toast(error, "error");
@@ -245,7 +264,7 @@ export const PunchClock = ({ onChanged }: { onChanged?: () => void }) => {
               <div className="min-w-0 flex-1">
                 <h3 className="text-sm font-semibold text-amber-950 dark:text-amber-100">Previous clock-out needs correction</h3>
                 <p className="mt-1 text-xs leading-relaxed text-amber-900/80 dark:text-amber-200/80">
-                  Enter the actual clock-out time and a note. An admin will review it. You can still clock in for today.
+                  Submit the actual clock-out time and a note for admin review before clocking in today.
                 </p>
                 <div className="mt-3 space-y-2">
                   {missedClockOutEntries.map((missedEntry) => {
@@ -331,6 +350,11 @@ export const PunchClock = ({ onChanged }: { onChanged?: () => void }) => {
                 <div className="flex items-center gap-2 text-muted-foreground font-medium">
                   <CalendarOff className="size-5" />
                   Clock-in disabled while on leave
+                </div>
+              ) : missedClockOutEntries.length > 0 ? (
+                <div className="flex items-center gap-2 text-amber-700 font-medium dark:text-amber-300">
+                  <AlertTriangle className="size-5" />
+                  Submit previous clock-out corrections before clocking in
                 </div>
               ) : (
                 <Button onClick={handleClockIn} disabled={busy} className="h-11 px-6">
@@ -488,7 +512,7 @@ export const PunchClock = ({ onChanged }: { onChanged?: () => void }) => {
             <div className="space-y-1">
               <DialogTitle className="text-lg">Submit missed clock-out</DialogTitle>
               <DialogDescription>
-                Enter the time you actually finished. This correction will stay pending until an admin reviews it.
+                Clock-in is locked until you submit the actual clock-out time and a note. An admin will review the correction afterward.
               </DialogDescription>
             </div>
           </DialogHeader>
@@ -530,7 +554,6 @@ export const PunchClock = ({ onChanged }: { onChanged?: () => void }) => {
           )}
 
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => closeCorrection(false)} disabled={correctionBusy}>Cancel</Button>
             <Button type="button" onClick={handleCorrectionSubmit} disabled={correctionBusy || !correctionEndTime || !correctionNotes.trim()}>
               {correctionBusy && <Loader2 className="size-4 animate-spin" />}
               Submit for review
