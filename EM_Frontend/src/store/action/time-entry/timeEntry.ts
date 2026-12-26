@@ -9,6 +9,7 @@ import {
 
 export const timeEntryApi = createApi({
   reducerPath: "timeEntryApi",
+  tagTypes: ["TimeEntry"],
 
   baseQuery: fetchBaseQuery({
     baseUrl: BASE_URL,
@@ -29,6 +30,7 @@ export const timeEntryApi = createApi({
         url: "/time-entries/active",
         method: "GET",
       }),
+      providesTags: ["TimeEntry"],
     }),
 
     punch: builder.mutation({
@@ -40,6 +42,16 @@ export const timeEntryApi = createApi({
         method: "POST",
         body,
       }),
+      invalidatesTags: ["TimeEntry"],
+    }),
+
+    submitMissedClockOutCorrection: builder.mutation({
+      query: ({ id, ...body }: { id: string; endTime: string; breakDuration: number; notes: string }) => ({
+        url: `/time-entries/${id}/missed-clock-out`,
+        method: "PATCH",
+        body,
+      }),
+      invalidatesTags: ["TimeEntry"],
     }),
 
     meTimeEntries: builder.query({
@@ -48,6 +60,7 @@ export const timeEntryApi = createApi({
         method: "GET",
         params,
       }),
+      providesTags: ["TimeEntry"],
       async onQueryStarted(arg, { queryFulfilled, dispatch }) {
         try {
           dispatch(setTimeEntryLoading());
@@ -66,6 +79,7 @@ export const timeEntryApi = createApi({
         method: "GET",
         params,
       }),
+      providesTags: ["TimeEntry"],
       async onQueryStarted(arg, { queryFulfilled, dispatch }) {
         try {
           dispatch(setTimeEntryLoading());
@@ -91,6 +105,7 @@ export const timeEntryApi = createApi({
         method: "PATCH",
         body,
       }),
+      invalidatesTags: ["TimeEntry"],
     }),
 
     updateTimeEntryStatus: builder.mutation({
@@ -99,6 +114,7 @@ export const timeEntryApi = createApi({
         method: "PATCH",
         body: { statusId, ...(rejectionReason ? { rejectionReason } : {}) },
       }),
+      invalidatesTags: ["TimeEntry"],
     }),
   }),
 });
@@ -112,4 +128,5 @@ export const {
   useUpdateTimeEntryStatusMutation,
   useActiveTimeEntryQuery,
   usePunchMutation,
+  useSubmitMissedClockOutCorrectionMutation,
 } = timeEntryApi;

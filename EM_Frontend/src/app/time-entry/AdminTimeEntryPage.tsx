@@ -180,7 +180,8 @@ const AdminTimeEntryPage = () => {
     if (
       type === "time_entry_submitted" ||
       type === "time_entry_resubmitted" ||
-      type === "time_entry_clock_out"
+      type === "time_entry_clock_out" ||
+      type === "time_entry_missed_clockout_correction"
     ) {
       refetch();
     }
@@ -278,12 +279,25 @@ const AdminTimeEntryPage = () => {
     {
       accessorKey: "endTime",
       header: "End",
-      cell: ({ row }) =>
-        row.original.endTime ?? (
-          <span className="text-xs text-amber-500 dark:text-amber-400">
-            In progress
-          </span>
-        ),
+      cell: ({ row }) => {
+        const isMissedClockOutCorrection = row.original.notes?.startsWith(
+          "Missed clock-out correction submitted for admin review.",
+        );
+        return (
+          <div className="flex flex-col items-start gap-1">
+            {row.original.endTime ?? (
+              <span className="text-xs text-amber-500 dark:text-amber-400">
+                In progress
+              </span>
+            )}
+            {isMissedClockOutCorrection && (
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-200">
+                Missed clock-out correction
+              </span>
+            )}
+          </div>
+        );
+      },
     },
     {
       accessorKey: "breakDuration",
@@ -350,8 +364,8 @@ const AdminTimeEntryPage = () => {
             </span>
           );
 
-        // In-progress entries (clocked in, not yet clocked out) can't be
-        // actioned — they auto-finalise on clock-out.
+        // In-progress entries are not actionable until the employee clocks
+        // out or submits a missed-clock-out correction.
         if (!row.original.endTime)
           return (
             <span className="text-xs text-slate-400 dark:text-slate-500">

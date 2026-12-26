@@ -11,11 +11,13 @@ import {
   Utensils,
   CalendarOff,
   PartyPopper,
+  AlertTriangle,
 } from "lucide-react";
 
 import { Button } from "@/src/components/ui/button";
 import { Card, CardContent } from "@/src/components/ui/card";
 import { Textarea } from "@/src/components/ui/textarea";
+import { Input } from "@/src/components/ui/input";
 import {
   Dialog,
   DialogContent,
@@ -28,10 +30,19 @@ import { Toast } from "@/src/components/custom/Toast";
 import {
   useActiveTimeEntryQuery,
   usePunchMutation,
+  useSubmitMissedClockOutCorrectionMutation,
 } from "@/src/store/action/time-entry/timeEntry";
 
 type PunchState = "not_clocked_in" | "working" | "on_lunch" | "completed";
 type PunchAction = "clock-in" | "lunch-start" | "lunch-end" | "clock-out";
+type MissedClockOutEntry = {
+  id: string;
+  date: string;
+  startTime: string;
+  breakDuration: number;
+};
+
+const APP_TIMEZONE = process.env.NEXT_PUBLIC_APP_TIMEZONE ?? "Asia/Kolkata";
 
 /** Build today's Date from a "HH:mm" string. */
 const todayAt = (hhmm?: string | null): Date | null => {
@@ -53,12 +64,18 @@ export const PunchClock = ({ onChanged }: { onChanged?: () => void }) => {
   const { data: active, refetch, isLoading } = useActiveTimeEntryQuery(undefined);
 
   const [punch, { isLoading: busy }] = usePunchMutation();
+  const [submitMissedCorrection, { isLoading: correctionBusy }] = useSubmitMissedClockOutCorrectionMutation();
   // which action is currently in-flight (for per-button spinners)
   const [pending, setPending] = useState<PunchAction | null>(null);
 
   const [showClockOut, setShowClockOut] = useState(false);
   const [notes, setNotes] = useState("");
   const [notesError, setNotesError] = useState("");
+  const [correctionEntry, setCorrectionEntry] = useState<MissedClockOutEntry | null>(null);
+  const [correctionEndTime, setCorrectionEndTime] = useState("");
+  const [correctionBreakDuration, setCorrectionBreakDuration] = useState("0");
+  const [correctionNotes, setCorrectionNotes] = useState("");
+  const missedClockOutEntries: MissedClockOutEntry[] = active?.missedClockOutEntries ?? [];
 
   // re-render every second so the live timer ticks
   const [, setTick] = useState(0);
@@ -116,6 +133,48 @@ export const PunchClock = ({ onChanged }: { onChanged?: () => void }) => {
       setShowClockOut(false);
       setNotes("");
       setNotesError("");
+    }
+  };
+
+  const openCorrection = (missedEntry: MissedClockOutEntry) => {
+    setCorrectionEntry(missedEntry);
+    setCorrectionEndTime("");
+    setCorrectionBreakDuration(String(missedEntry.breakDuration ?? 0));
+    setCorrectionNotes("");
+  };
+
+  const closeCorrection = (open: boolean) => {
+    if (open || correctionBusy) return;
+    setCorrectionEntry(null);
+    setCorrectionEndTime("");
+    setCorrectionBreakDuration("0");
+    setCorrectionNotes("");
+  };
+
+  const handleCorrectionSubmit = async () => {
+    if (!correctionEntry || !correctionEndTime || !correctionNotes.trim()) return;
+    const breakDuration = Number(correctionBreakDuration);
+    if (!Number.isInteger(breakDuration) || breakDuration < 0 || breakDuration > 1440) {
+      Toast({ message: "Break minutes must be between 0 and 1440." }, "error");
+      return;
+    }
+
+    try {
+      const result = await submitMissedCorrection({
+        id: correctionEntry.id,
+        endTime: correctionEndTime,
+        breakDuration,
+        notes: correctionNotes.trim(),
+      }).unwrap();
+      Toast(result, "success");
+      setCorrectionEntry(null);
+      setCorrectionEndTime("");
+      setCorrectionBreakDuration("0");
+      setCorrectionNotes("");
+      await refetch();
+      onChanged?.();
+    } catch (error) {
+      Toast(error, "error");
     }
   };
 
@@ -177,6 +236,41 @@ export const PunchClock = ({ onChanged }: { onChanged?: () => void }) => {
   return (
     <Card className="border border-stat-green-ring bg-stat-green-card">
       <CardContent className="p-5">
+        {missedClockOutEntries.length > 0 && (
+          <section aria-label="Missed clock-out corrections" className="mb-5 rounded-xl border border-amber-300 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950/35">
+            <div className="flex items-start gap-3">
+              <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-700 dark:bg-amber-900/60 dark:text-amber-200">
+                <AlertTriangle className="size-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 className="text-sm font-semibold text-amber-950 dark:text-amber-100">Previous clock-out needs correction</h3>
+                <p className="mt-1 text-xs leading-relaxed text-amber-900/80 dark:text-amber-200/80">
+                  Enter the actual clock-out time and a note. An admin will review it. You can still clock in for today.
+                </p>
+                <div className="mt-3 space-y-2">
+                  {missedClockOutEntries.map((missedEntry) => {
+                    const dateKey = missedEntry.date.slice(0, 10);
+                    const dateLabel = new Date(`${dateKey}T12:00:00`).toLocaleDateString("en-IN", {
+                      timeZone: APP_TIMEZONE,
+                      day: "numeric",
+                      month: "long",
+                      year: "numeric",
+                    });
+                    return (
+                      <div key={missedEntry.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200/80 bg-background/70 px-3 py-2 dark:border-amber-800/80 dark:bg-black/10">
+                        <p className="text-xs font-medium text-foreground">{dateLabel} · Clocked in at {missedEntry.startTime}</p>
+                        <Button type="button" size="sm" variant="outline" className="h-7 border-amber-400 px-2.5 text-xs text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:text-amber-100 dark:hover:bg-amber-900/50" onClick={() => openCorrection(missedEntry)}>
+                          Submit correction
+                        </Button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
         <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
           {/* Status + live stats */}
           <div className="flex items-center gap-4">
@@ -380,6 +474,66 @@ export const PunchClock = ({ onChanged }: { onChanged?: () => void }) => {
                 <LogOut className="size-4" />
               )}
               Confirm Clock Out
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={correctionEntry !== null} onOpenChange={closeCorrection}>
+        <DialogContent className="sm:max-w-lg" showCloseButton={false}>
+          <DialogHeader className="flex-row items-start gap-3 space-y-0">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-200">
+              <AlertTriangle className="size-5" />
+            </div>
+            <div className="space-y-1">
+              <DialogTitle className="text-lg">Submit missed clock-out</DialogTitle>
+              <DialogDescription>
+                Enter the time you actually finished. This correction will stay pending until an admin reviews it.
+              </DialogDescription>
+            </div>
+          </DialogHeader>
+
+          {correctionEntry && (
+            <div className="space-y-4">
+              <div className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm">
+                <span className="text-muted-foreground">Work date: </span>
+                <span className="font-medium text-foreground">
+                  {new Date(`${correctionEntry.date.slice(0, 10)}T12:00:00`).toLocaleDateString("en-IN", { timeZone: APP_TIMEZONE, dateStyle: "long" })}
+                </span>
+                <span className="text-muted-foreground"> · Clock-in: </span>
+                <span className="font-medium text-foreground">{correctionEntry.startTime}</span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="space-y-1.5">
+                  <span className="text-sm font-medium">Actual clock-out time <span className="text-destructive">*</span></span>
+                  <Input type="time" value={correctionEndTime} onChange={(event) => setCorrectionEndTime(event.target.value)} required />
+                </label>
+                <label className="space-y-1.5">
+                  <span className="text-sm font-medium">Total break (minutes)</span>
+                  <Input type="number" min={0} max={1440} step={1} value={correctionBreakDuration} onChange={(event) => setCorrectionBreakDuration(event.target.value)} />
+                </label>
+              </div>
+
+              <label className="block space-y-1.5">
+                <span className="text-sm font-medium">Correction note <span className="text-destructive">*</span></span>
+                <Textarea
+                  value={correctionNotes}
+                  onChange={(event) => setCorrectionNotes(event.target.value)}
+                  placeholder="Explain why the clock-out was missed and add any work details for admin review."
+                  rows={4}
+                  maxLength={3000}
+                />
+                <span className="block text-right text-xs text-muted-foreground">{correctionNotes.length}/3000</span>
+              </label>
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => closeCorrection(false)} disabled={correctionBusy}>Cancel</Button>
+            <Button type="button" onClick={handleCorrectionSubmit} disabled={correctionBusy || !correctionEndTime || !correctionNotes.trim()}>
+              {correctionBusy && <Loader2 className="size-4 animate-spin" />}
+              Submit for review
             </Button>
           </DialogFooter>
         </DialogContent>

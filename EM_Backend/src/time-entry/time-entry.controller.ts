@@ -25,6 +25,7 @@ import { GetTimeEntryDto } from './dto/get-time-entry.dto';
 import { UpdateTimeEntryDto } from './dto/update-time-entry.dto';
 import { UpdateTimeEntryStatusDto } from './dto/update-time-entry-status.dto';
 import { PunchDto } from './dto/punch.dto';
+import { MissedClockOutCorrectionDto } from './dto/missed-clock-out-correction.dto';
 
 import { UserGuard } from '../auth/guards/user.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -81,6 +82,21 @@ export class TimeEntryController {
   @Roles('employee')
   punch(@Request() req: any, @Body() dto: PunchDto) {
     return this.timeEntryService.punch(req.user.id, dto);
+  }
+
+  @ApiOperation({ summary: 'Submit a correction for a previous missed clock-out' })
+  @Patch(':id/missed-clock-out')
+  @Roles('employee')
+  submitMissedClockOutCorrection(
+    @Param('id') id: string,
+    @Request() req: any,
+    @Body() dto: MissedClockOutCorrectionDto,
+  ) {
+    return this.timeEntryService.submitMissedClockOutCorrection(
+      id,
+      req.user.id,
+      dto,
+    );
   }
 
   @ApiOperation({

@@ -76,6 +76,7 @@ export function NotificationBell() {
           "time_entry_lunch_start",
           "time_entry_lunch_end",
           "time_entry_clock_out",
+          "time_entry_missed_clockout_correction",
         ].includes(n.type)
       ) {
         window.dispatchEvent(new CustomEvent("timeentry:update", { detail: { type: n.type } }));

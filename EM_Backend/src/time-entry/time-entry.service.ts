@@ -13,6 +13,7 @@ import { GetTimeEntryDto } from './dto/get-time-entry.dto';
 import { UpdateTimeEntryDto } from './dto/update-time-entry.dto';
 import { UpdateTimeEntryStatusDto } from './dto/update-time-entry-status.dto';
 import { PunchDto, PunchAction } from './dto/punch.dto';
+import { MissedClockOutCorrectionDto } from './dto/missed-clock-out-correction.dto';
 
 @Injectable()
 export class TimeEntryService {
@@ -125,6 +126,23 @@ export class TimeEntryService {
   /** Today's punch entry plus a derived state for the UI. */
   async getActive(employeeId: string) {
     const entry = await this.findTodayEntry(employeeId);
+    const missedClockOutEntries = await this.prisma.timeEntry.findMany({
+      where: {
+        employeeId,
+        isActive: true,
+        endTime: null,
+        date: { lt: this.todayStart() },
+      },
+      select: {
+        id: true,
+        date: true,
+        startTime: true,
+        breakDuration: true,
+        lunchOutAt: true,
+        lunchInAt: true,
+      },
+      orderBy: { date: 'asc' },
+    });
 
     let state:
       | 'not_clocked_in'
@@ -143,7 +161,82 @@ export class TimeEntryService {
       this.todayDateStr(),
     );
 
-    return { success: true, state, data: entry, leave, holiday };
+    return { success: true, state, data: entry, leave, holiday, missedClockOutEntries };
+  }
+
+  async submitMissedClockOutCorrection(
+    id: string,
+    employeeId: string,
+    dto: MissedClockOutCorrectionDto,
+  ) {
+    const entry = await this.prisma.timeEntry.findFirst({
+      where: { id, employeeId, isActive: true },
+      include: { employee: { select: { firstName: true, lastName: true } } },
+    });
+
+    if (!entry) throw new NotFoundException('Time entry not found');
+    if (entry.endTime) {
+      throw new BadRequestException('This time entry already has a clock-out time');
+    }
+    if (entry.date >= this.todayStart()) {
+      throw new BadRequestException('Missed clock-out corrections are only for previous days');
+    }
+    if (!dto.notes.trim()) {
+      throw new BadRequestException('A correction note is required');
+    }
+
+    const startMinutes = this.parseTimeToMinutes(entry.startTime);
+    let endMinutes = this.parseTimeToMinutes(dto.endTime);
+    if (endMinutes < startMinutes) endMinutes += 24 * 60;
+    const duration = endMinutes - startMinutes - dto.breakDuration;
+    if (duration < 0) {
+      throw new BadRequestException('Break duration cannot exceed the time between clock-in and clock-out');
+    }
+
+    const previousNotes = entry.notes?.trim();
+    const notes = [
+      'Missed clock-out correction submitted for admin review.',
+      previousNotes ? `Previous work notes: ${previousNotes}` : null,
+      `Employee correction note: ${dto.notes.trim()}`,
+    ].filter(Boolean).join('\n');
+
+    const updated = await this.prisma.timeEntry.update({
+      where: { id: entry.id },
+      data: {
+        endTime: dto.endTime,
+        breakDuration: dto.breakDuration,
+        duration,
+        notes,
+        statusId: 1,
+        rejectionReason: null,
+        approvedById: null,
+      },
+      include: {
+        status: true,
+        employee: { select: { firstName: true, lastName: true } },
+      },
+    });
+
+    const dateKey = this.dateKey(updated.date);
+    const dateLabel = new Date(`${dateKey}T12:00:00.000Z`).toLocaleDateString('en-IN', {
+      timeZone: this.TZ,
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+    const employeeName = this.employeeName(updated);
+    this.notificationService.notifyAllAdmins(
+      'Missed Clock-Out Correction Submitted',
+      `${employeeName} submitted a clock-out correction for ${dateLabel}.`,
+      'time_entry_missed_clockout_correction',
+      { timeEntryId: updated.id, employeeId },
+    );
+
+    return {
+      success: true,
+      message: 'Clock-out correction submitted for admin review',
+      data: updated,
+    };
   }
 
   /** Single entry point for all punch-clock actions. */
